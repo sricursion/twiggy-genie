@@ -298,17 +298,17 @@ export async function getMenu(user: Profile, restaurantId: string) {
   };
 }
 
-/** For each cuisine open in the user's city, the names of the two best rated dishes they can have. */
+/** For each cuisine open in the user's city, the names of the two best rated dishes they can have. None means nothing there fits. */
 export async function openChoices(user: Profile): Promise<{ cuisine: string; dishes: string[] }[]> {
   const rows = await (await db()).query<Dish & { cuisine: string }>(
     `select d.*, r.cuisine from dishes d join restaurants r on r.id = d.restaurant_id
      where r.city = $1 and r.is_open order by d.rating desc, d.id`, [user.city]);
   const choices = new Map<string, Set<string>>();
   for (const dish of rows) {
-    if (checkDish(dish, user).length || (user.budget && dish.price > user.budget)) continue;
     const names = choices.get(dish.cuisine) ?? new Set();
-    if (names.size < 2) names.add(dish.name.replace(/ \([^)]*\)$/, ''));
     choices.set(dish.cuisine, names);
+    if (checkDish(dish, user).length || (user.budget && dish.price > user.budget)) continue;
+    if (names.size < 2) names.add(dish.name.replace(/ \([^)]*\)$/, ''));
   }
   return [...choices].map(([cuisine, names]) => ({ cuisine, dishes: [...names] })).sort((a, b) => a.cuisine.localeCompare(b.cuisine));
 }

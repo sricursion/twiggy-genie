@@ -9,6 +9,7 @@ import { POST as place } from '../app/api/orders/route';
 import { POST as preview } from '../app/api/orders/preview/route';
 import { PATCH as editProfile } from '../app/api/profile/route';
 import { GET as ideas } from '../app/api/suggestions/route';
+import { openChoices } from '../lib/catalog';
 import { forWeather } from '../lib/suggest';
 import { isLive, sql, startDatabase } from './helpers';
 
@@ -141,6 +142,13 @@ describe.skipIf(isLive)('web API', () => {
     expect(made.status).toBe(201);
     expect(made.data.user).toMatchObject({ kind: 'guest', name: 'Guest', diet: 'jain', address: 'City centre, Bengaluru' });
     expect(await sql(`select 1 from users where email = 'victim@example.com'`)).toEqual([]);
+  });
+
+  it('tells Genie the difference between closed and open with nothing suitable', async () => {
+    const choices = await openChoices({ city: 'Chennai', diet: 'veg', allergens: ['soy'], other_allergens: [], budget: null } as any);
+    // The one Chinese restaurant in Chennai is open, but every dish there has soy or meat.
+    expect(choices.find((c) => c.cuisine === 'Chinese')).toEqual({ cuisine: 'Chinese', dishes: [] });
+    expect(choices.find((c) => c.cuisine === 'Biryani')!.dishes.length).toBeGreaterThan(0);
   });
 
   it('suggests only dishes this user can eat and afford, whatever the weather', async () => {
