@@ -67,7 +67,9 @@ export const POST = signedIn(async (user, request) => {
         if (part.type === 'finish-step') {
           stats.steps++;
           stats.model = part.response.modelId;
-          stats.cost_usd += Number((part.providerMetadata?.openrouter as any)?.usage?.cost ?? 0);
+          // With your own provider key OpenRouter charges nothing itself, and the provider's price is the real cost.
+          const usage = (part.providerMetadata?.openrouter as any)?.usage;
+          stats.cost_usd += Math.max(usage?.cost ?? 0, usage?.costDetails?.upstreamInferenceCost ?? 0);
         }
         if (part.type === 'finish') {
           stats.ms = Date.now() - started;

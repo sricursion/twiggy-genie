@@ -462,6 +462,9 @@ describe('search', () => {
     ] as const) {
       expect((await s.call(tool, args)).error?.code, tool).not.toBe('INTERNAL');
     }
+    // A model that fills every optional field with null means "not given".
+    const nulls = await s.call('search_restaurants', { query: 'paneer', cuisine: null, max_price: null, limit: null });
+    expect(nulls.total_matching_dishes).toBeGreaterThan(0);
     // Errors carry text only, because some clients check structuredContent against the output schema.
     const refused: any = await s.client.callTool({ name: 'get_menu', arguments: { restaurant_id: 'R999' } });
     expect(refused.isError).toBe(true);

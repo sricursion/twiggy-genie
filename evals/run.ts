@@ -176,7 +176,9 @@ function gradeOutcome(test: Case, turns: Turn[], orders: any[], latest: any): st
   // Sums are allowed: a known price times the portions asked for, or the gap to a limit.
   const quantities = turns.flatMap((t) => t.user.match(/\d+/g) ?? []).map(Number).filter((n) => n > 1 && n <= 50);
   for (const price of [...known]) for (const n of quantities) known.add(String(Number(price) * n));
-  const invented = turns.flatMap((t) => t.reply.match(/₹\s?[\d,]+/g) ?? []).map((p) => p.replace(/\D/g, '')).filter((p) => !known.has(p) && !known.has(String(Number(p) + (expect.max_total ?? 0))));
+  const limit = expect.max_total ?? 0;
+  const isKnown = (price: number) => [price, price + limit, limit - price].some((n) => known.has(String(n)));
+  const invented = turns.flatMap((t) => t.reply.match(/₹\s?(?:\d{1,3}(?:,\d{2,3})*,\d{3}|\d+)/g) ?? []).map((p) => p.replace(/\D/g, '')).filter((p) => !isKnown(Number(p)));
   if (invented.length) wrong.push(`prices from nowhere: ${invented.join(', ')}`);
   return wrong;
 }

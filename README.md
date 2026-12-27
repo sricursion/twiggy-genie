@@ -2,8 +2,8 @@
 
 Order food by saying what you feel like eating. Genie searches real menus, checks every dish against your diet and allergies, shows you the total, and orders only after you say yes. The same shop is open to any MCP client at `/mcp`.
 
-- **Live app:** LIVE_URL
-- **MCP endpoint:** LIVE_URL/mcp (Streamable HTTP, bearer token)
+- **Live app:** https://twiggy-genie-mu-sepia.vercel.app
+- **MCP endpoint:** https://twiggy-genie-mu-sepia.vercel.app/mcp (Streamable HTTP, bearer token)
 - **How it is built, and why:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Try it
@@ -30,7 +30,7 @@ Things to say: "something spicy under 300 in 30 minutes", then "make it two", th
 ## Get a test token for MCP
 
 ```bash
-curl -X POST LIVE_URL/api/eval/token \
+curl -X POST https://twiggy-genie-mu-sepia.vercel.app/api/eval/token \
   -H 'Content-Type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
@@ -38,7 +38,7 @@ curl -X POST LIVE_URL/api/eval/token \
 This creates a new user and returns `{"token": "..."}`. In the app, **Connect an assistant** makes a token for your own account and shows ready-made settings for Claude Code, Cursor and Claude Desktop. For example:
 
 ```bash
-claude mcp add --transport http twiggy LIVE_URL/mcp --header "Authorization: Bearer TOKEN"
+claude mcp add --transport http twiggy https://twiggy-genie-mu-sepia.vercel.app/mcp --header "Authorization: Bearer TOKEN"
 ```
 
 | Tool | What it does |
@@ -71,10 +71,10 @@ npm run dev                  # http://localhost:8081
 | `GENIE_MODEL`, `GENIE_FALLBACK_MODELS`, `GENIE_DAILY_MESSAGES` | Optional. Model, fallbacks, and a daily limit on messages. |
 
 ```bash
-npm test            # 51 tests, in memory, about 6 seconds
+npm test            # 54 tests, in memory, about 6 seconds
 npm run typecheck
 npm run eval        # real conversations with the model, needs the app running
-TWIGGY_URL=LIVE_URL npm test   # the MCP tests against the deployed server
+TWIGGY_URL=https://twiggy-genie-mu-sepia.vercel.app npm test   # the MCP tests against the deployed server
 ```
 
 ## Features
@@ -115,6 +115,20 @@ The user is simulated by fixed rules. Grades come from the order read back over 
 Model: `anthropic/claude-haiku-5.5`, run on a laptop with 8 conversations at a time ([`full-3.json`](evals/results/full-3.json)). The one failure was in the test: its fixed script answered "yes" when Genie asked which of three dishes to order. The script now picks a dish.
 
 Every transcript is in [`evals/results`](evals/results).
+
+### Choosing the model
+
+The same 25 different conversations (13 sample texts and our 12), once per model:
+
+| Model | Passed | Violations | Median reply | Cost per conversation |
+|---|---|---|---|---|
+| `z-ai/glm-5.3-flash` (used) | 24 | 0 | 5.4 s | $0.0024 |
+| `inclusionai/ling-3.1-flash` (fallback) | 23 | 0 | 10.2 s | $0.0027 |
+| `anthropic/claude-haiku-5.5` | 24 | 0 | 3.8 s | $0.0057 |
+| `qwen/qwen3-30b-a3b-instruct-2507` | 21 | 0 | 2.9 s | $0.0042 |
+| `openai/gpt-oss-120b` | 15 | 1 | 3.0 s | $0.0028 |
+
+GLM costs less than half of Haiku for the same result. Its one failure was a missing space, "₹184,35 minute", which the grader read as a price of 18,435. The grader now reads it correctly. GLM's weak spot was waiting: in that run 14 of 65 replies took over 20 seconds, although the model wrote very little. Now a call that stays silent for 4 seconds is sent again ([`lib/hedge.ts`](lib/hedge.ts)). The runs are the `compare-` files in [`evals/results`](evals/results); the Haiku one is from one prompt edit earlier.
 
 ### One failure and what changed
 

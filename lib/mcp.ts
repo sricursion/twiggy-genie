@@ -103,6 +103,16 @@ const orderOutput = z.looseObject({
   message: z.string().optional(),
 });
 
+/** Some models send null for a field they mean to leave out. */
+function withoutNulls(body: string): string {
+  let message: any;
+  try { message = JSON.parse(body); } catch { return body; }
+  const args = message?.params?.arguments;
+  if (message?.method !== 'tools/call' || !args || typeof args !== 'object') return body;
+  for (const [name, value] of Object.entries(args)) if (value === null) delete args[name];
+  return JSON.stringify(message);
+}
+
 /** Runs one tool for one user and turns refusals into results a model can read. */
 async function run(user: Profile, tool: string, work: () => Promise<object>) {
   const started = Date.now();
@@ -278,7 +288,9 @@ export async function handleMcp(original: Request): Promise<Response> {
     // Simple scripts often forget to accept both types, which the SDK insists on.
     const headers = new Headers(original.headers);
     headers.set('accept', 'application/json, text/event-stream');
-    const request = new Request(original, { headers });
+    headers.delete('content-length');
+    const body = original.method === 'POST' ? withoutNulls(await original.text()) : undefined;
+    const request = new Request(original.url, { method: original.method, headers, body, signal: original.signal });
     response = (await isLegacyRequest(request)) ? await legacy(request, auth) : await modern.fetch(request, { authInfo: auth });
   }
   const headers = new Headers(response.headers);
