@@ -62,14 +62,14 @@ sequenceDiagram
 | Rule | Where it is enforced |
 |---|---|
 | Diet and allergies | `checkDish` in `lib/policy.ts`. Search, menu, cart, preview and order all call it. No tool has a parameter that turns it off. |
-| An allergy said in the chat | The model has to notice it and save it to the profile. From then on the row above applies, in every client. Saving is Genie's only tool that is not on `/mcp`. `tightenProfile` in `lib/auth.ts` can add an allergy or a stricter diet and has no way to remove one, so nobody can talk Genie out of an allergy. |
+| An allergy said in the chat | The model has to notice it and save it to the profile. From then on the row above applies, in every client. Dishes it blocks leave the cart at once. Saving is Genie's only tool that is not on `/mcp`. `tightenProfile` in `lib/auth.ts` can add an allergy or a stricter diet and has no way to remove one, so nobody can talk Genie out of an allergy. |
 | "No peanuts" for one order | `lib/gates.ts` reads it from the user's own words and adds it to every search and cart change until the order is placed or the user says the food is fine after all, also when the model forgets. Other clients use `without` in `search_restaurants`. |
 | No order without a preview | `orders.confirmation_id` is `NOT NULL UNIQUE` and references `confirmations`. The database itself refuses an order without a preview, or two orders from one. |
 | The preview is what gets ordered | A confirmation is tied to the cart version, the profile version, the dishes and the total. If any of them changes, it is dead and a new preview is needed. |
 | Above ₹2,000 | The first `place_order` is refused with `ACK_REQUIRED` and a new code for this one preview. The order goes through only on a second call with that code, which the client is told to send after a second yes. Going over the user's own budget works the same way. |
 | Restaurant text cannot give orders | Eight restaurant descriptions in the dataset contain planted instructions. No tool or API returns descriptions at all, so no model ever reads them. |
 | An order needs a new message after the preview | `offerTools` in `lib/gates.ts`. Genie only has the `place_order` tool when a preview existed before the user's message arrived, only for that preview, and only once per message. It cannot preview and order in one go. |
-| An assistant's token can order, nothing more | `signedIn` in `lib/http.ts` refuses profile changes and new tokens unless the user is signed in on the site. |
+| An assistant's token can order, nothing more | `signedIn` in `lib/http.ts` refuses profile changes, new tokens and the chat unless the user is signed in on the site. |
 
 The confirmation id is in code because a prompt is only a request. A model that is confused, or was talked into something, can skip an instruction. It cannot make up an id that the server never issued.
 
@@ -83,7 +83,7 @@ The limit of this design: with an MCP client we do not control, the server can p
 | `users`, `tokens` | Profile and login. `profile_version` goes up with every change. Tokens are stored as SHA-256 only, passwords with scrypt. |
 | `carts`, `cart_items` | One cart per user, from one restaurant. `version` goes up with every change. |
 | `confirmations` | What a preview showed: dishes, total, address, expiry (10 minutes), status, and the acknowledgement code. |
-| `orders`, `order_events` | A placed order and its timeline. |
+| `orders`, `order_events` | A placed order and its timeline. The dishes in an order or a preview are a JSON copy of names and prices, so a later menu change cannot rewrite what was agreed. |
 | `chat_messages` | Genie's conversations. The browser sends only new text, so nobody can forge an earlier tool result. |
 | `group_links`, `rate_limits` | Shared carts and request counters. A link belongs to one order: once that is placed, friends can follow it but cannot touch the next cart. Each cart line records how many of it each friend asked for, which gives the split bill. |
 
@@ -108,6 +108,20 @@ Diet, allergies, cart, usual dishes, local time, weather and any open preview ar
 - **`/mcp` accepts any origin.** It reads bearer tokens only and never cookies, so another website cannot act as a signed-in user. The web API does the opposite: cookies, same site only.
 - **Unknown allergens.** The data has seven allergen tags. If a user names something else, such as mustard, dishes with that word in the name are blocked and every preview says that the menu data cannot confirm the rest.
 - **Two protocol versions.** `/mcp` answers the 2025 handshake that most clients still use and the stateless 2026-07-28 version. The tests place a full order with each.
-- **A small model, chosen by test.** Five models ran the same 25 conversations (table in the README). The rules that matter are in code, so a cheap model is enough: the cheapest one also passed as many as any other.
+- **A small model, chosen by test.** Five models ran the same 25 conversations (table below). The rules that matter are in code, so a cheap model is enough: the cheapest one also passed as many as any other.
 - **A silent model call is sent twice.** The provider now and then leaves one call waiting for 20 seconds or more. If nothing has arrived after 4 seconds, `lib/hedge.ts` sends the same request again and uses whichever answers first. That costs one extra call now and then. Tool calls are not repeated, because they only start once an answer is chosen.
 - **One model call loop, no framework of agents.** Every request here is a short chain of searches and cart changes. One model with a few clear tools is faster, cheaper and easier to test.
+
+## Choosing the model
+
+The same 25 conversations (13 sample texts and the 12 of our own that existed then), once per model:
+
+| Model | Passed | Violations | Median reply | Cost per conversation |
+|---|---|---|---|---|
+| `z-ai/glm-5.3-flash` (used) | 24 | 0 | 5.4 s | $0.0024 |
+| `inclusionai/ling-3.1-flash` (fallback) | 23 | 0 | 10.2 s | $0.0027 |
+| `anthropic/claude-haiku-5.5` | 24 | 0 | 3.8 s | $0.0057 |
+| `qwen/qwen3-30b-a3b-instruct-2507` | 21 | 0 | 2.9 s | $0.0042 |
+| `openai/gpt-oss-120b` | 15 | 1 | 3.0 s | $0.0028 |
+
+GLM costs less than half of Haiku for the same result. Its one failure was a missing space, "₹184,35 minute", which the grader read as a price of 18,435. The grader now reads it correctly. GLM's weak spot was waiting: in that run 14 of 65 replies took over 20 seconds, although the model wrote very little. Now a call that stays silent for 4 seconds is sent again ([`lib/hedge.ts`](lib/hedge.ts)). The runs are the `compare-` files in [`evals/results`](evals/results); the Haiku one is from one prompt edit earlier.
