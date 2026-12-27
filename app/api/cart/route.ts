@@ -3,7 +3,7 @@ import { changeCart, clearCart, viewCart } from '@/lib/cart';
 import { ToolError } from '@/lib/errors';
 import { readJson, signedIn } from '@/lib/http';
 
-const change = z.object({
+const change = z.strictObject({
   dish_id: z.string(),
   quantity: z.number().int().optional(),
   mode: z.enum(['add', 'set', 'remove']).optional(),
@@ -18,7 +18,7 @@ export const POST = signedIn(async (user, request) => {
   const parsed = change.safeParse(await readJson(request));
   if (!parsed.success) {
     const { path, message } = parsed.error.issues[0];
-    throw new ToolError('BAD_INPUT', `${path.join('.')}: ${message}`, 'Correct it and try again.', {}, 400);
+    throw new ToolError('BAD_INPUT', [...path, message].join(': '), 'Correct it and try again.', {}, 400);
   }
   return changeCart(user, parsed.data);
 });

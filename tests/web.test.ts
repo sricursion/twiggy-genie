@@ -3,14 +3,17 @@ import { POST as guest } from '../app/api/auth/guest/route';
 import { POST as login } from '../app/api/auth/login/route';
 import { POST as signup } from '../app/api/auth/signup/route';
 import { GET as readCart, POST as changeCart } from '../app/api/cart/route';
+import { DELETE as clearChat, GET as readChat } from '../app/api/chat/route';
 import { GET as viewGroup, POST as joinGroup } from '../app/api/group/[code]/route';
 import { POST as startGroup } from '../app/api/group/route';
 import { POST as place } from '../app/api/orders/route';
 import { POST as preview } from '../app/api/orders/preview/route';
 import { GET as readProfile, PATCH as editProfile } from '../app/api/profile/route';
+import { GET as search } from '../app/api/restaurants/route';
 import { GET as ideas } from '../app/api/suggestions/route';
 import { DELETE as disconnect, POST as newToken } from '../app/api/tokens/route';
 import { tightenProfile } from '../lib/auth';
+import { dropBlocked } from '../lib/cart';
 import { openChoices } from '../lib/catalog';
 import { seedDemoUsers } from '../lib/demo';
 import { leaveOut, offerTools, saidToLeaveOut } from '../lib/gates';
@@ -21,12 +24,12 @@ import { connectWith, isLive, sql, startDatabase } from './helpers';
 const ORIGIN = 'http://twiggy.test';
 type Handler = (request: Request, context: { params: Promise<any> }) => Promise<Response>;
 
-async function call(handler: Handler, options: { body?: unknown; cookie?: string; origin?: string; params?: object; method?: string } = {}) {
+async function call(handler: Handler, options: { body?: unknown; cookie?: string; origin?: string; params?: object; method?: string; query?: string } = {}) {
   const headers = new Headers({ host: 'twiggy.test', origin: options.origin ?? ORIGIN });
   if (options.cookie) headers.set('cookie', options.cookie);
   const method = options.method ?? (options.body === undefined ? 'GET' : 'POST');
   const response = await handler(
-    new Request(`${ORIGIN}/api`, { method, headers, body: options.body === undefined ? undefined : JSON.stringify(options.body) }),
+    new Request(`${ORIGIN}/api?${options.query ?? ''}`, { method, headers, body: options.body === undefined ? undefined : JSON.stringify(options.body) }),
     { params: Promise.resolve(options.params ?? {}) });
   return { status: response.status, cookie: response.headers.get('set-cookie')?.split(';')[0], setCookie: response.headers.get('set-cookie'), data: await response.json() };
 }
@@ -155,11 +158,45 @@ describe.skipIf(isLive)('web API', () => {
     const assistant = `twiggy_session=${token}`;
     expect((await call(editProfile, { cookie: assistant, method: 'PATCH', body: { allergens: [] } })).data.error.code).toBe('NOT_FOR_ASSISTANTS');
     expect((await call(newToken, { cookie: assistant, body: {} })).status).toBe(403);
+    expect((await call(readChat, { cookie: assistant })).status).toBe(403);
+    expect((await call(clearChat, { cookie: assistant, method: 'DELETE' })).status).toBe(403);
     expect((await call(readProfile, { cookie })).data.user.allergens).toEqual(['peanut']);
     expect((await (await connectWith(token)).call('view_cart')).total).toBe(0);
     expect((await call(disconnect, { cookie, method: 'DELETE' })).data).toEqual({ revoked: 1 });
     await expect(connectWith(token)).rejects.toThrow();
     expect((await call(readCart, { cookie })).status).toBe(200);
+  });
+
+  it('never loosens a profile because a field is null or empty', async () => {
+    const { cookie } = await member();
+    const { data } = await call(editProfile, { cookie, method: 'PATCH', body: { diet: null, allergens: null, city: '', budget: null } });
+    expect(data.user).toMatchObject({ diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: null });
+    expect((await call(editProfile, { cookie, method: 'PATCH', body: { allergens: [] } })).data.user.allergens).toEqual([]);
+  });
+
+  it('refuses a misspelt filter, ignores an empty one, and keeps to max_total', async () => {
+    const { cookie } = await member();
+    const wrong = await call(search, { cookie, query: 'max_eta=20' });
+    expect(wrong.status).toBe(400);
+    expect(wrong.data.error.next).toContain('max_eta_minutes');
+    expect((await call(search, { cookie, query: 'max_price=-1' })).status).toBe(400);
+    const all = (await call(search, { cookie })).data.total_matching_dishes;
+    expect((await call(search, { cookie, query: 'max_price=&cuisine=' })).data.total_matching_dishes).toBe(all);
+    expect((await call(search, { cookie, query: 'max_price=150' })).data.total_matching_dishes).toBeLessThan(all);
+    await call(changeCart, { cookie, body: { dish_id: (await dish(`d.veg_type = 'veg' and not 'peanut' = any(d.allergens)`)).id } });
+    expect((await call(preview, { cookie, body: { max_total: 1 } })).data.error.code).toBe('OVER_MAX_TOTAL');
+    expect((await call(preview, { cookie, body: { max_total: 'x' } })).status).toBe(400);
+  });
+
+  it('takes a dish out of the cart when a new allergy blocks it', async () => {
+    const { cookie, made: { data: { user } } } = await member({ diet: 'nonveg', allergens: [] });
+    const paneer = await dish(`'dairy' = any(d.allergens) and exists (select 1 from dishes o where o.restaurant_id = r.id and not 'dairy' = any(o.allergens))`);
+    const [fine] = await sql(`select id from dishes where restaurant_id = $1 and not 'dairy' = any(allergens) limit 1`, [paneer.restaurant_id]);
+    for (const id of [paneer.id, fine.id]) await call(changeCart, { cookie, body: { dish_id: id } });
+    expect(await dropBlocked(user)).toEqual([]);
+    await tightenProfile(user.id, { allergies: ['milk'] });
+    expect(await dropBlocked(user)).toHaveLength(1);
+    expect((await call(readCart, { cookie })).data.items.map((i: any) => i.dish_id)).toEqual([fine.id]);
   });
 
   it('saves an allergy said in the chat, and cannot be talked out of one', async () => {

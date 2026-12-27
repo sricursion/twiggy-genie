@@ -8,8 +8,9 @@ import type { Profile } from '@/lib/policy';
 
 export const maxDuration = 120;
 
-const HISTORY = 24;
-const DAILY_MESSAGES = Number(process.env.GENIE_DAILY_MESSAGES ?? 600);
+const HISTORY = 200;
+// On your own computer only you spend your key, and one run of the evals is about 200 messages.
+const DAILY_MESSAGES = Number(process.env.GENIE_DAILY_MESSAGES ?? (process.env.VERCEL ? 600 : 10_000));
 const ENOUGH = 'Genie has answered all the messages it can today. You can still order from the menu.';
 
 export interface ReplyStats { model: string; ms: number; steps: number; input_tokens: number; output_tokens: number; cost_usd: number }
@@ -31,12 +32,12 @@ const mcpUrl = (request: Request) =>
     ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}/mcp`
     : new URL('/mcp', request.url).href;
 
-export const GET = signedIn(async (user) => ({ messages: await loadChat(user) }));
+export const GET = signedIn(async (user) => ({ messages: await loadChat(user) }), { assistants: false });
 
 export const DELETE = signedIn(async (user) => {
   await (await db()).query('delete from chat_messages where user_id = $1', [user.id]);
   return { ok: true };
-});
+}, { assistants: false });
 
 // The browser sends only the new text. History comes from the database, so a
 // caller cannot forge an earlier tool result or an earlier reply.
@@ -89,4 +90,4 @@ export const POST = signedIn(async (user, request) => {
       onError: () => 'Genie could not answer just now. Your cart is safe, and you can also order from the menu.',
     }),
   });
-});
+}, { assistants: false });

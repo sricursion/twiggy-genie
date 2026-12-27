@@ -3,8 +3,9 @@ import { searchRestaurants } from '@/lib/catalog';
 import { ToolError } from '@/lib/errors';
 import { signedIn } from '@/lib/http';
 
-const number = z.coerce.number().optional();
-const filters = z.object({
+const number = z.coerce.number().min(0).optional();
+// Strict, so a misspelt filter is refused and not silently ignored.
+const filters = z.strictObject({
   query: z.string().max(100).optional(),
   cuisine: z.string().max(60).optional(),
   veg_only: z.stringbool().optional(),
@@ -14,10 +15,11 @@ const filters = z.object({
 });
 
 export const GET = signedIn(async (user, request) => {
-  const parsed = filters.safeParse(Object.fromEntries(new URL(request.url).searchParams));
+  const given = [...new URL(request.url).searchParams].filter(([, value]) => value.trim());
+  const parsed = filters.safeParse(Object.fromEntries(given));
   if (!parsed.success) {
     const { path, message } = parsed.error.issues[0];
-    throw new ToolError('BAD_FILTER', `${path.join('.')}: ${message}`, 'Correct the filter and try again.', {}, 400);
+    throw new ToolError('BAD_FILTER', [...path, message].join(': '), `The filters are ${Object.keys(filters.shape).join(', ')}.`, {}, 400);
   }
   return searchRestaurants(user, parsed.data);
 });

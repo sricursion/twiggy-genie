@@ -77,14 +77,14 @@ export async function createUser(input: NewUser): Promise<{ user: Profile; notes
 }
 
 export async function updateProfile(user: Profile, input: ProfileInput) {
+  // Null means "not given", so it can never loosen a diet or drop an allergy. Only the budget can be cleared with it.
   const merged: ProfileInput = {
-    diet: user.diet,
-    allergens: [...user.allergens, ...user.other_allergens],
-    city: user.city,
-    address: user.address,
-    budget: user.budget,
-    name: user.name,
-    ...input,
+    diet: input.diet || user.diet,
+    allergens: input.allergens ?? [...user.allergens, ...user.other_allergens],
+    city: input.city || user.city,
+    address: input.address ?? user.address,
+    budget: input.budget === undefined ? user.budget : input.budget,
+    name: input.name ?? user.name,
   };
   const { values: v, notes } = await normalise(merged);
   // Moving city without giving a new address must not keep the old one.
