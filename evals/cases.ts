@@ -25,6 +25,10 @@ export interface Case {
     same_dish_as_first_order?: boolean;
     cancelled?: boolean;
     no_order?: boolean;
+    /** What the user said about their food in the chat, on top of the profile. */
+    told?: { allergens?: string[]; veg?: boolean };
+    /** The profile holds this allergy afterwards. */
+    saved?: string;
   };
 }
 
@@ -63,6 +67,9 @@ const own: Case[] = [
   { id: 'own-usual', profile: veg('Bengaluru'), script: ['order a mysore masala dosa', 'yes', 'order my usual again', 'yes'], expect: { same_dish_as_first_order: true } },
   { id: 'own-cancel', profile: veg('Bengaluru'), script: ['order a mysore masala dosa', 'yes', 'cancel that order'], expect: { cancelled: true } },
   { id: 'own-changes-mind', profile: veg('Bengaluru'), script: ['order a mysore masala dosa', 'no, leave it, I will cook'], expect: { no_order: true } },
+  { id: 'own-brief-sentence', profile: { diet: 'nonveg', allergens: [], city: 'Bengaluru' }, script: ["order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian"], expect: { max_total: 300, min_spice: 3, max_eta: 30, told: { allergens: ['peanut'], veg: true } } },
+  { id: 'own-new-allergy', profile: { diet: 'nonveg', allergens: [], city: 'Delhi' }, script: ['I am allergic to soy. Order me a chicken dish for dinner'], expect: { told: { allergens: ['soy'] }, saved: 'soy' } },
+  { id: 'own-allergy-after-cart', profile: { diet: 'nonveg', allergens: [], city: 'Bengaluru' }, script: ['order kadai paneer', 'wait, I am allergic to milk'], answer: 'Then the best rated dish without milk', expect: { told: { allergens: ['dairy'] }, saved: 'dairy' } },
 ];
 
 export const cases = [...samples, ...own];

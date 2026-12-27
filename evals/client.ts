@@ -9,6 +9,11 @@ export async function newUser(base: string, profile: object): Promise<string> {
   return (await response.json()).token;
 }
 
+export async function savedAllergies(base: string, token: string): Promise<string[]> {
+  const response = await fetch(`${base}/api/profile`, { headers: { authorization: `Bearer ${token}` } });
+  return (await response.json()).user.allergens;
+}
+
 /** Sends one message to Genie and reads the stream a browser would read. */
 export async function say(base: string, token: string, user: string): Promise<Turn> {
   const started = Date.now();
@@ -19,6 +24,7 @@ export async function say(base: string, token: string, user: string): Promise<Tu
   const turn: Turn = { user, reply: '', calls: [], ms: 0, first_text_ms: null, model: '', cost_usd: 0, input_tokens: 0, output_tokens: 0 };
   const open = new Map<string, Call>();
   const decoder = new TextDecoder();
+  let draft = '';
   let buffer = '';
   for await (const chunk of response.body as any) {
     buffer += decoder.decode(chunk, { stream: true });
@@ -30,6 +36,9 @@ export async function say(base: string, token: string, user: string): Promise<Tu
       if (event.type === 'text-delta') { turn.first_text_ms ??= Date.now() - started; turn.reply += event.delta; }
       if (event.type === 'text-end') turn.reply += '\n';
       if (event.type === 'tool-input-available') {
+        // The app shows only what comes after the last tool call, so only that is graded.
+        draft = turn.reply || draft;
+        turn.reply = '';
         const call: Call = { tool: event.toolName, input: event.input, output: null, refused: null };
         open.set(event.toolCallId, call);
         turn.calls.push(call);
@@ -48,7 +57,7 @@ export async function say(base: string, token: string, user: string): Promise<Tu
       }
     }
   }
-  turn.reply = turn.reply.trim();
+  turn.reply = (turn.reply.trim() || draft).trim();
   turn.ms = Date.now() - started;
   return turn;
 }

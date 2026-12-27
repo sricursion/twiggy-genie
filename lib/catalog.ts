@@ -308,7 +308,7 @@ export async function searchRestaurants(user: Profile, filters: SearchFilters) {
     ? `Every match for "${what}" in ${city.name} is blocked by your diet or allergies. Nothing was relaxed. See alternatives.`
     : textMatches.length
       ? `Nothing for "${what}" in ${city.name} passes every filter. See relax_one_filter and alternatives.`
-      : `Nothing in ${city.name} matches "${what}". See alternatives, and tell the user it is not the same thing.`;
+      : `Nothing in ${city.name} matches "${what}"${closed.length ? '' : ', and no restaurant there has that name, open or closed'}. See alternatives, and tell the user it is not the same thing.`;
   if (!passing.length && nearest.length) result.message += ' No other dish is within the limits either, so each alternative breaks one of them. Tell the user which.';
   if (!textMatches.length) result.cuisines_here = [...new Set(restaurants.map((r) => r.cuisine))].sort();
   return result;

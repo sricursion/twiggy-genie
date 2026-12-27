@@ -16,7 +16,11 @@ interface Ideas { meal: string; city: string; weather: string | null; ideas: { t
 const isTool = (part: Message['parts'][number]): part is DynamicToolUIPart => part.type === 'dynamic-tool';
 const join = (parts: Message['parts']) => parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim();
 /** What Genie wrote before its last tool call is a draft. The text after it says the same with the results in hand. */
-const textOf = ({ parts }: Message) => join(parts.slice(parts.findLastIndex(isTool) + 1)) || join(parts);
+const textOf = ({ role, parts }: Message) => {
+  if (role === 'user') return join(parts);
+  // The model sometimes drops the space before a number: "rated at4.9".
+  return (join(parts.slice(parts.findLastIndex(isTool) + 1)) || join(parts)).replace(/([a-z])(\d)/g, '$1 $2');
+};
 
 /** The result of the last successful call of one tool in a message. */
 function lastResult(message: Message, tool: string): any {
