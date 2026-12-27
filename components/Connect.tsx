@@ -8,6 +8,7 @@ export function Connect({ onClose }: { onClose: () => void }) {
   const [token, setToken] = useState('');
   const [error, setError] = useState('');
   const [copied, setCopied] = useState('');
+  const [cut, setCut] = useState('');
   useEffect(() => setOrigin(location.origin), []);
 
   const url = `${origin}/mcp`;
@@ -20,6 +21,13 @@ export function Connect({ onClose }: { onClose: () => void }) {
   async function create() {
     try { setToken((await api('/api/tokens', {})).token); setError(''); } catch (e) { setError((e as Error).message); }
   }
+  async function disconnect() {
+    try {
+      const { revoked } = await api('/api/tokens', undefined, 'DELETE');
+      setToken('');
+      setCut(revoked ? `Done. ${revoked} ${revoked === 1 ? 'token' : 'tokens'} stopped working.` : 'No assistant is connected.');
+    } catch (e) { setError((e as Error).message); }
+  }
   async function copy(name: string, text: string) {
     await navigator.clipboard.writeText(text);
     setCopied(name);
@@ -28,7 +36,7 @@ export function Connect({ onClose }: { onClose: () => void }) {
   return (
     <>
       <h2 id="connect-title">Connect an assistant</h2>
-      <p>Any MCP client can order as you. The same rules apply there: your diet, your allergies, and a preview before every order.</p>
+      <p>Any MCP client can order as you. The same rules apply there: your diet, your allergies, and a preview before every order. It cannot change your profile.</p>
       <dl className="totals"><div><dt>Server</dt><dd><code>{url}</code></dd></div><div><dt>Transport</dt><dd>Streamable HTTP</dd></div></dl>
       {token ? <p className="notice">Copy what you need now. The token is shown only once. Treat it like a password.</p>
         : <button className="primary" onClick={create}>Create a token</button>}
@@ -39,7 +47,8 @@ export function Connect({ onClose }: { onClose: () => void }) {
           <pre>{text}</pre>
         </div>
       ))}
-      <div className="actions"><button onClick={onClose}>Close</button></div>
+      <p className="hint" role="status">{cut || 'Lost a token, or done with an assistant? This stops every token you have made.'}</p>
+      <div className="actions"><button onClick={onClose}>Close</button><button onClick={disconnect}>Disconnect all assistants</button></div>
     </>
   );
 }

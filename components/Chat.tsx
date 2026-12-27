@@ -14,7 +14,9 @@ type Message = UIMessage<ReplyStats>;
 interface Ideas { meal: string; city: string; weather: string | null; ideas: { text: string; why: string }[] }
 
 const isTool = (part: Message['parts'][number]): part is DynamicToolUIPart => part.type === 'dynamic-tool';
-const textOf = (message: Message) => message.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim();
+const join = (parts: Message['parts']) => parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim();
+/** What Genie wrote before its last tool call is a draft. The text after it says the same with the results in hand. */
+const textOf = ({ parts }: Message) => join(parts.slice(parts.findLastIndex(isTool) + 1)) || join(parts);
 
 /** The result of the last successful call of one tool in a message. */
 function lastResult(message: Message, tool: string): any {
@@ -134,15 +136,21 @@ export function Chat({ user, orders, cart, onChange }: { user: Profile; orders: 
     <p key={i} className="update"><time dateTime={u.at}>{clock(u.at)}</time> {u.text}</p>
   ));
 
+  // Screen readers hear each finished answer or update once, not every word as it streams in.
+  const answer = messages.at(-1);
+  const news = updates.filter((u) => u.after === (answer?.id ?? '')).at(-1);
+  const spoken = news?.text ?? (answer?.role === 'assistant' ? textOf(answer) : '');
+
   return (
     <section className="chat">
-      <div className="log" aria-live="polite">
+      <p className="unseen" role="status">{busy ? '' : spoken}</p>
+      <div className="log">
         {!messages.length && (
           <div className="start">
             <h1>What would you like to eat{user.kind === 'guest' ? '' : `, ${user.name}`}?</h1>
             <p>
               {ideas ? `It is ${ideas.meal} in ${ideas.city}${ideas.weather ? `, ${ideas.weather}` : ''}. ` : ''}
-              Type, or press Speak and talk: Genie answers aloud and then listens for your yes.
+              {voice.supported ? 'Type, or press Speak and talk: Genie answers aloud and then listens for your yes.' : 'Type what you feel like.'}
             </p>
             {ideas && ideas.ideas.length > 0 && (
               <ul className="ideas">{ideas.ideas.map((idea) => (

@@ -9,7 +9,7 @@ function describe(name: string, input: any, output: any): string {
     case 'search_restaurants': {
       const limits = [i.query, i.cuisine, i.veg_only && 'veg', i.min_spice != null && `spice ${i.min_spice}+`, i.max_spice != null && `spice up to ${i.max_spice}`,
         i.max_price != null && `up to ${rupees(i.max_price)}`, i.max_eta_minutes != null && `within ${i.max_eta_minutes} min`,
-        i.min_rating != null && `rated ${i.min_rating}+`].filter(Boolean).join(', ');
+        i.min_rating != null && `rated ${i.min_rating}+`, i.without?.length && `no ${i.without.join(', ')}`].filter(Boolean).join(', ');
       return `Searched for ${limits || 'dishes'}${found ? `: ${found.total_matching_dishes} ${found.total_matching_dishes === 1 ? 'match' : 'matches'}` : ''}`;
     }
     case 'get_menu':
@@ -21,6 +21,8 @@ function describe(name: string, input: any, output: any): string {
     case 'place_order': return found ? `Placed order ${found.order_id}` : 'Placing the order';
     case 'track_order': return found ? `Checked order ${found.order_id}: ${found.status}` : 'Checking the order';
     case 'cancel_order': return found ? `Cancelled order ${found.order_id}` : 'Cancelling the order';
+    case 'save_to_profile':
+      return found ? `Saved to your profile: ${[...(i.allergies ?? []).map((a: string) => `no ${a}`), i.diet].filter(Boolean).join(', ')}` : 'Saving to your profile';
     default: return name;
   }
 }

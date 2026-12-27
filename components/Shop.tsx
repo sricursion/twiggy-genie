@@ -23,9 +23,12 @@ export function Shop({ user: initial, cities }: { user: Profile; cities: string[
   const connectDialog = useRef<HTMLDialogElement>(null);
 
   const refresh = useCallback(async () => {
-    const [nextCart, list] = await Promise.all([api<Cart>('/api/cart'), api<{ orders: Order[] }>('/api/orders')]);
+    const [nextCart, list, profile] = await Promise.all([
+      api<Cart>('/api/cart'), api<{ orders: Order[] }>('/api/orders'), api<{ user: Profile }>('/api/profile')]);
     setCart(nextCart);
     setOrders(list.orders);
+    // Genie can add an allergy the user mentions, so the profile can change without the form.
+    setUser((now) => (now.profile_version === profile.user.profile_version ? now : profile.user));
   }, []);
   useEffect(() => {
     void refresh().catch(() => {});
