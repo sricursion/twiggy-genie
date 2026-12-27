@@ -24,13 +24,17 @@ export function parseDiet(value: unknown): Diet | null {
  * menu data. Terms with no matching tag are kept, not dropped.
  */
 export function parseAllergens(value: unknown): { allergens: string[]; other_allergens: string[] } {
-  const list = Array.isArray(value) ? value : value == null ? [] : String(value).split(/[,;]| and /);
+  const list: unknown[] = typeof value === 'string' ? value.split(/[,;]| and /) : Array.isArray(value) ? value : value == null ? [] : [value];
   const tags = new Set<string>();
   const other = new Set<string>();
   const lookup = (key: string) =>
     allergenData.tags.filter((t) => letters(t.tag) === key || t.also.includes(key)).map((t) => t.tag);
 
   for (const item of list.slice(0, 30)) {
+    // Guessing at an unknown format could lose an allergy, so say no instead.
+    if (item && typeof item === 'object') {
+      throw new ToolError('UNKNOWN_ALLERGENS', 'Allergens must be a list of words.', 'Send for example ["peanut", "dairy"].', {}, 400);
+    }
     const term = String(item).trim().slice(0, 40);
     const whole = singular(letters(term));
     if (!whole || ['none', 'no', 'nil', 'na', 'nothing'].includes(whole)) continue;

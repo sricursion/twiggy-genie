@@ -69,11 +69,18 @@ export async function readCart(q: Queryable, user: Profile): Promise<CartState> 
   };
 }
 
+/** Restaurants deliver only within their own city. */
+export function refuseOtherCity(restaurant: { name: string; city: string }, user: Profile) {
+  if (restaurant.city === user.city) return;
+  throw new ToolError('OUT_OF_AREA', `${restaurant.name} is in ${restaurant.city} and cannot deliver to ${user.city}.`,
+    `Call search_restaurants without a city to see what delivers in ${user.city}. If the user has moved, they can change the city in their Twiggy profile.`, {}, 422);
+}
+
 export function warningsFor(user: Profile, cart: CartState): string[] {
   const warnings: string[] = [];
   if (cart.restaurant && !cart.restaurant.is_open) warnings.push(`${cart.restaurant.name} is closed right now.`);
   if (cart.restaurant && cart.restaurant.city !== user.city) {
-    warnings.push(`${cart.restaurant.name} is in ${cart.restaurant.city} but your address is in ${user.city}. The delivery time is not realistic.`);
+    warnings.push(`${cart.restaurant.name} is in ${cart.restaurant.city} but your address is in ${user.city}. It cannot deliver there.`);
   }
   if (user.other_allergens.length && cart.lines.length) {
     warnings.push(`The menu data does not track ${user.other_allergens.join(', ')}. Check with the restaurant before you eat.`);
@@ -148,7 +155,7 @@ export async function changeCart(user: Profile, change: CartChange) {
           'Use a dish_id from search_restaurants or get_menu.', {}, 404);
       }
       const [restaurant] = await q.query(
-        'select id, name, is_open from restaurants where id = $1', [dish.restaurant_id]);
+        'select id, name, city, is_open from restaurants where id = $1', [dish.restaurant_id]);
       if (change.restaurant_id && change.restaurant_id.trim().toUpperCase() !== restaurant.id) {
         throw new ToolError('WRONG_RESTAURANT', `${dish.name} (${dish.id}) is sold by ${restaurant.name} (${restaurant.id}), not ${change.restaurant_id.slice(0, 20)}.`,
           'Check the ids with get_menu.');
@@ -163,6 +170,7 @@ export async function changeCart(user: Profile, change: CartChange) {
         throw new ToolError('RESTAURANT_CLOSED', `${restaurant.name} is closed and cannot take orders.`,
           'Search for another restaurant.', { restaurant_id: restaurant.id });
       }
+      refuseOtherCity(restaurant as { name: string; city: string }, fresh);
       const replaced = change.replaces_dish_id?.trim().toUpperCase();
       if (replaced && !inCart(replaced)) {
         throw new ToolError('NOT_IN_CART', `${replaced.slice(0, 20)} is not in the cart, so it cannot be swapped.`,

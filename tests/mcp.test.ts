@@ -99,6 +99,15 @@ describe('test tokens', () => {
     }
   });
 
+  it('refuses allergens in a form it cannot read, and says when a budget is not used', async () => {
+    for (const allergens of [[{ name: 'peanut' }], { peanut: true }]) {
+      expect((await requestToken({ diet: 'veg', allergens, city: 'Bengaluru' })).status).toBe(400);
+    }
+    const { profile, notes } = await (await requestToken({ diet: 'veg', budget: 'under 500' })).json();
+    expect(profile.budget).toBeNull();
+    expect(notes.join(' ')).toContain('under 500');
+  });
+
   it('refuses a diet it cannot honour instead of ignoring it', async () => {
     expect((await requestToken({ diet: 'keto' })).status).toBe(400);
   });
@@ -274,6 +283,29 @@ describe('diet, allergies and closed restaurants', () => {
     expect((await s.call('get_menu', { restaurant_id: 'R013' })).can_order).toBe(false);
   });
 
+  it('offers the nearest real dishes when nothing is within the limits, but never a food to avoid', async () => {
+    const s = await connect({ diet: 'veg', allergens: ['tree_nut'], city: 'Hyderabad' });
+    const none = await s.call('search_restaurants', { cuisine: 'Desserts', max_price: 150, without: ['gluten'] });
+    const offered = none.alternatives.flatMap((r: any) => r.dishes);
+    expect(none.total_matching_dishes).toBe(0);
+    expect(offered.length).toBeGreaterThan(0);
+    expect(none.message).toMatch(/breaks one of them/);
+    for (const d of offered) {
+      expect(d.price).toBeGreaterThan(150);
+      expect(d.veg_type).toBe('veg');
+      expect(d.allergens).not.toContain('gluten');
+    }
+  });
+
+  it('refuses a restaurant in another city, and says so while searching', async () => {
+    const s = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru' });
+    const far = find('Mumbai', () => true);
+    expect((await s.call('add_to_cart', { dish_id: far })).error.code).toBe('OUT_OF_AREA');
+    expect((await s.call('search_restaurants', { city: 'Mumbai' })).cannot_deliver).toMatch(/Bengaluru/);
+    const nowhere = await connect({ diet: 'nonveg', allergens: [], city: 'Kolkata' });
+    expect((await nowhere.call('add_to_cart', { dish_id: 'D0001' })).error.code).toBe('OUT_OF_AREA');
+  });
+
   it('keeps an allergy the menu data has no tag for', async () => {
     const s = await connect({ diet: 'nonveg', allergens: ['fish'], city: 'Chennai' });
     const fish = find('Chennai', (d) => d.name.startsWith('Fish Fry'));
@@ -439,6 +471,20 @@ describe('search', () => {
     expect((await dishes('something sweet')).found.restaurants.every((r: any) => r.cuisine === 'Desserts')).toBe(true);
     expect((await dishes('kuch meetha')).list.length).toBeGreaterThan(5);
     expect((await dishes('sushi')).list).toEqual([]);
+  });
+
+  it('leaves out foods for one search without saving them', async () => {
+    const user = await connect({ diet: 'nonveg', allergens: [], city: 'Chennai' });
+    const dishes = (found: any) => found.restaurants.flatMap((r: any) => r.dishes);
+    const all = await user.call('search_restaurants', { cuisine: 'Chinese' });
+    const some = await user.call('search_restaurants', { cuisine: 'Chinese', without: ['Soya', 'peanuts'] });
+    expect(all.total_matching_dishes).toBeGreaterThan(some.total_matching_dishes);
+    for (const d of dishes(some)) expect(d.allergens.filter((a: string) => ['soy', 'peanut'].includes(a))).toEqual([]);
+    for (const d of dishes(await user.call('search_restaurants', { query: 'non veg biryani' }))) expect(d.veg_type).toBe('nonveg');
+    const said = await user.call('search_restaurants', { query: 'chinese no soy or peanuts' });
+    expect(said.total_matching_dishes).toBe(some.total_matching_dishes);
+    expect((await user.call('search_restaurants', { without: ['mushroom'] })).only_checked_in_dish_names).toEqual(['mushroom']);
+    expect((await user.call('search_restaurants', { cuisine: 'Chinese' })).total_matching_dishes).toBe(all.total_matching_dishes);
   });
 
   it('reads a whole sentence in the query field', async () => {

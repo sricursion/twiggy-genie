@@ -7,6 +7,7 @@ export interface Reading {
   names: string[];
   /** What the other words ask for, as filters. */
   veg_only?: true;
+  nonveg_only?: true;
   jain_only?: true;
   min_spice?: number;
   max_spice?: number;
@@ -40,8 +41,16 @@ export function readQuery(query: string): Reading {
       const j = list.findIndex((w, at) => at > i && !data.generic.includes(w));
       if (j < 0) continue;
       if (data.spicy.includes(list[j])) reading.max_spice = 2;
-      else if (!data.veg.includes(list[j])) parseAllergens(list[j]).allergens.forEach((tag) => without.add(tag));
+      else if (data.veg.includes(list[j])) reading.nonveg_only = true;
+      else parseAllergens(list[j]).allergens.forEach((tag) => without.add(tag));
       i = j;
+      // "no nuts or dairy"
+      while (list[i + 1] === 'or' && list[i + 2]) {
+        const more = parseAllergens(list[i + 2]).allergens;
+        if (!more.length) break;
+        more.forEach((tag) => without.add(tag));
+        i += 2;
+      }
     } else if (next === 'free') {
       parseAllergens(word).allergens.forEach((tag) => without.add(tag));
       i++;
@@ -53,4 +62,27 @@ export function readQuery(query: string): Reading {
   }
   if (without.size) reading.without = [...without];
   return reading;
+}
+
+/**
+ * Foods ruled out in so many words, "no peanuts" or "gluten free", in whatever a
+ * user types or says. Only neighbouring words count: "no, the paneer one" and
+ * "no the paneer one" both ask for paneer.
+ */
+export function ruledOut(text: string): string[] {
+  const tags = new Set<string>();
+  const add = (word?: string) => {
+    const found = word ? parseAllergens(word).allergens : [];
+    found.forEach((tag) => tags.add(tag));
+    return found.length > 0;
+  };
+  for (const clause of text.split(/[,.;:!?\n]/)) {
+    const list = words(clause);
+    list.forEach((word, i) => {
+      if (list[i + 1] === 'free') add(word);
+      if (!data.leave_out.includes(word) || !add(list[i + 1])) return;
+      for (let j = i + 2; list[j] === 'or' && add(list[j + 1]); j += 2);
+    });
+  }
+  return [...tags];
 }

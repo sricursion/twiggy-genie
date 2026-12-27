@@ -1,5 +1,5 @@
 import { reloadUser } from './auth';
-import { cartView, lockCart, readCart } from './cart';
+import { cartView, lockCart, readCart, refuseOtherCity } from './cart';
 import { db, type Queryable, type Row } from './db';
 import { ToolError } from './errors';
 import { etaMinutes } from './geo';
@@ -34,6 +34,7 @@ export async function previewOrder(user: Profile, limits: { max_total?: number }
         'Search for another restaurant.');
     }
     refuseBlockedLines(cart.blocked);
+    refuseOtherCity(cart.restaurant, fresh);
     if (limits.max_total !== undefined && cart.total > limits.max_total) {
       throw new ToolError('OVER_MAX_TOTAL', `The total is ₹${cart.total}, above the limit of ₹${limits.max_total} for this order.`,
         'Change the cart, or ask the user whether the higher total is fine and preview without max_total.', { total: cart.total });

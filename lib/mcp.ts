@@ -67,9 +67,15 @@ const line = z.looseObject({
   unit_price: z.number(),
   line_total: z.number(),
 });
+const cartLine = line.extend({
+  veg_type: z.enum(['veg', 'egg', 'nonveg']),
+  spice_level: z.number(),
+  allergens: z.array(z.string()),
+  added_by: z.array(z.object({ name: z.string(), quantity: z.number() })).describe('In a group order: how many of these each friend asked for'),
+});
 const cartOutput = z.looseObject({
   restaurant: z.looseObject({ restaurant_id: z.string(), name: z.string(), is_open: z.boolean() }).nullable(),
-  items: z.array(line),
+  items: z.array(cartLine),
   item_count: z.number(),
   total: z.number(),
   currency: z.string(),
@@ -151,13 +157,14 @@ export function buildServer(user: Profile): McpServer {
       query: z.string().max(100).optional().describe('Dish, cuisine or restaurant name, for example "chicken biryani". Use the other fields for spice, price and time. Diet and allergies are applied by themselves.'),
       cuisine: z.string().max(60).optional().describe('South Indian, North Indian, Chinese, Street Food, Healthy, Seafood, Biryani or Desserts'),
       veg_only: z.boolean().optional().describe('Only vegetarian dishes, even if the user eats meat'),
+      without: z.array(z.string().max(40)).max(20).optional().describe('Foods to leave out this time, for example ["peanut"] for "no peanuts". Saved allergies are always left out.'),
       min_spice: z.number().int().optional().describe('0 to 5'),
       max_spice: z.number().int().optional().describe('0 to 5'),
       max_price: z.number().optional().describe('Highest price of one dish, in rupees'),
       min_rating: z.number().optional().describe('Lowest restaurant rating, 0 to 5'),
       max_eta_minutes: z.number().optional().describe('Longest delivery time in minutes'),
       sort_by: z.enum(['rating', 'price', 'eta']).optional().describe('Default: rating'),
-      city: z.string().max(60).optional().describe("Default: the user's own city. Restaurants in other cities cannot deliver in a sensible time."),
+      city: z.string().max(60).optional().describe("Default: the user's own city. Restaurants in other cities cannot deliver to the user."),
       limit: z.number().int().optional().describe('Number of restaurants, 1 to 20. Default 6'),
     }),
     outputSchema: searchOutput,

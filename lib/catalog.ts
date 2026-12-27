@@ -2,7 +2,7 @@ import { db } from './db';
 import { ToolError } from './errors';
 import { distanceKm, etaMinutes, travelMinutes } from './geo';
 import { checkDish, type Block, type Dish, type Profile } from './policy';
-import { resolveCity, servedCities } from './profile';
+import { parseAllergens, resolveCity, servedCities } from './profile';
 import { readQuery, type Reading } from './query';
 import { closestWord, words } from './text';
 
@@ -23,6 +23,7 @@ export interface SearchFilters {
   query?: string;
   cuisine?: string;
   veg_only?: boolean;
+  without?: string[];
   min_spice?: number;
   max_spice?: number;
   max_price?: number;
@@ -132,10 +133,121 @@ function matchText(entries: Entry[], terms: string[]): Entry[] {
   });
 }
 
+/** Every dish in the city, with its delivery time and what stops this user from eating it. */
+async function dishesOf(restaurants: Restaurant[], user: Profile): Promise<Entry[]> {
+  const places = new Map(restaurants.map((restaurant) => {
+    const km = distanceKm(restaurant, user);
+    return [restaurant.id, { restaurant, km, travel: travelMinutes(km) }];
+  }));
+  const dishes = await (await db()).query<Dish>(
+    `select ${DISH_COLUMNS} from dishes where restaurant_id = any($1)`, [[...places.keys()]]);
+  return dishes.map((dish) => {
+    const place = places.get(dish.restaurant_id)!;
+    return {
+      dish, ...place,
+      eta: etaMinutes(dish.prep_minutes, place.travel),
+      blocks: checkDish(dish, user),
+      dishWords: new Set(words(dish.name)),
+      foodWords: new Set(words(`${dish.name} ${place.restaurant.cuisine}`)),
+    };
+  });
+}
+
+interface Understood {
+  /** A word was typed that should name something, whether or not Twiggy knows it. */
+  named: boolean;
+  /** The words to look for, with spelling put right. */
+  terms: string[];
+  corrected: Record<string, string>;
+  unknown: string[];
+  /** Words such as "spicy", read as filters. */
+  wishes: Omit<Reading, 'names'>;
+}
+
+/** Sorts typed words into names to look for, wishes, spelling mistakes and words no menu has. */
+async function understand(typed: string, open: Entry[]): Promise<Understood> {
+  const result: Understood = { named: false, terms: [], corrected: {}, unknown: [], wishes: {} };
+  let asked = [...new Set(words(typed))];
+  if (!asked.length) return result;
+  // Words are checked against everything Twiggy sells anywhere, so that a dish
+  // that exists in another city is not mistaken for a typo.
+  const names = await (await db()).query(
+    `select distinct name from dishes union select name from restaurants union select cuisine from restaurants`);
+  const vocabulary = new Set(names.flatMap((row) => words(row.name)));
+  // "Street food" and "veg biryani" are names as they stand. Otherwise words
+  // such as "food", "jain" or "spicy" describe the dish and become filters.
+  const literal = asked.every((w) => vocabulary.has(w)) && matchText(open, asked).length;
+  if (!literal) {
+    const { names: rest, ...wishes } = readQuery(typed);
+    asked = [...new Set(rest)];
+    result.wishes = wishes;
+  }
+  const terms = new Set<string>();
+  for (const word of asked) {
+    const known = vocabulary.has(word);
+    if (!known && /^\d+$/.test(word)) continue;
+    result.named = true;
+    const guess = known ? word : closestWord(word, vocabulary);
+    if (!guess) result.unknown.push(word);
+    else {
+      terms.add(guess);
+      if (!known) result.corrected[word] = guess;
+    }
+  }
+  result.terms = [...terms];
+  return result;
+}
+
+interface Test {
+  name: string;
+  ok: (e: Entry) => boolean;
+  /** About what is in the food. Never dropped, not even to have something to offer. */
+  food?: boolean;
+}
+
+/** One test for each limit. A filter wins over a word in the query that says the same thing. */
+function testsFor(filters: SearchFilters, wishes: Understood['wishes'], cuisine?: string): Test[] {
+  const tests: Test[] = [];
+  const add = (name: string, value: unknown, ok: Test['ok'], food = false) => {
+    if (value !== undefined && value !== false) tests.push({ name, ok, food });
+  };
+  const limits = (name: (filter: string) => string, f: SearchFilters) => {
+    add(name('min_spice'), f.min_spice, (e) => e.dish.spice_level >= f.min_spice!);
+    add(name('max_spice'), f.max_spice, (e) => e.dish.spice_level <= f.max_spice!);
+    add(name('max_price'), f.max_price, (e) => e.dish.price <= f.max_price!);
+    add(name('min_rating'), f.min_rating, (e) => e.restaurant.rating >= f.min_rating!);
+    add(name('max_eta_minutes'), f.max_eta_minutes, (e) => e.eta !== null && e.eta <= f.max_eta_minutes!);
+  };
+  add('cuisine', cuisine, (e) => e.restaurant.cuisine === cuisine);
+  add('veg_only', filters.veg_only, (e) => e.dish.veg_type === 'veg', true);
+  if (filters.without?.length) {
+    // The same check as for a saved allergy, for this search only.
+    const avoid = { diet: 'nonveg' as const, ...parseAllergens(filters.without) };
+    add('without', true, (e) => !checkDish(e.dish, avoid).length, true);
+  }
+  limits((filter) => filter, filters);
+  add('query', wishes.veg_only, (e) => e.dish.veg_type === 'veg', true);
+  add('query', wishes.nonveg_only, (e) => e.dish.veg_type === 'nonveg');
+  add('query', wishes.jain_only, (e) => e.dish.jain_friendly, true);
+  const said = Object.fromEntries(Object.entries(wishes).filter(([name]) => filters[name as keyof SearchFilters] === undefined));
+  limits(() => 'query', said);
+  add('query', wishes.without, (e) => !e.dish.allergens.some((a) => wishes.without!.includes(a)), true);
+  return tests;
+}
+
+/** The dishes closest to what was asked that this user can have right now. */
+function closest(passing: Entry[], blocked: Entry[], terms: string[]): Entry[] {
+  const score = (e: Entry) => terms.filter((t) => e.foodWords.has(t)).length;
+  const best = Math.max(0, ...passing.map(score));
+  if (best > 0) return passing.filter((e) => score(e) === best);
+  const cuisines = new Set(blocked.map((e) => e.restaurant.cuisine));
+  const alike = passing.filter((e) => cuisines.has(e.restaurant.cuisine));
+  return alike.length ? alike : passing;
+}
+
 export async function searchRestaurants(user: Profile, filters: SearchFilters) {
-  const database = await db();
   const city = filters.city ? await resolveCity(filters.city) : { name: user.city };
-  const restaurants = await database.query<Restaurant>(
+  const restaurants = await (await db()).query<Restaurant>(
     `select ${RESTAURANT_COLUMNS} from restaurants where city = $1`, [city.name]);
   if (!restaurants.length) {
     const cities = (await servedCities()).map((c) => c.name);
@@ -144,96 +256,31 @@ export async function searchRestaurants(user: Profile, filters: SearchFilters) {
       message: `Twiggy does not deliver in ${city.name}. It serves ${cities.join(', ')}.`,
     };
   }
-  const byId = new Map(restaurants.map((r) => [r.id, r]));
-  const dishes = await database.query<Dish>(
-    `select ${DISH_COLUMNS} from dishes where restaurant_id = any($1)`, [[...byId.keys()]]);
-  const travel = new Map(restaurants.map((r) => {
-    const km = distanceKm(r, user);
-    return [r.id, { km, travel: travelMinutes(km) }];
-  }));
-  const all: Entry[] = dishes.map((dish) => {
-    const restaurant = byId.get(dish.restaurant_id)!;
-    const trip = travel.get(restaurant.id)!;
-    return {
-      dish, restaurant, ...trip,
-      eta: etaMinutes(dish.prep_minutes, trip.travel),
-      blocks: checkDish(dish, user),
-      dishWords: new Set(words(dish.name)),
-      foodWords: new Set(words(`${dish.name} ${restaurant.cuisine}`)),
-    };
-  });
-
-  // Words are checked against everything Twiggy sells anywhere, so that a dish
-  // that exists in another city is not mistaken for a typo.
+  const open = await dishesOf(restaurants.filter((r) => r.is_open), user);
   const cuisine = restaurants.map((r) => r.cuisine).find((name) => words(name).join() === words(filters.cuisine ?? '').join());
-  const typed = `${filters.query ?? ''} ${cuisine ? '' : filters.cuisine ?? ''}`;
-  let asked = [...new Set(words(typed))];
-  const corrected: Record<string, string> = {};
-  const unknown: string[] = [];
-  let reading: Omit<Reading, 'names'> = {};
-  let terms: string[] = [];
-  if (asked.length) {
-    const names = await database.query(
-      `select distinct name from dishes union select name from restaurants union select cuisine from restaurants`);
-    const vocabulary = new Set(names.flatMap((row) => words(row.name)));
-    // "Street food" and "veg biryani" are names as they stand. Otherwise words
-    // such as "food", "jain" or "spicy" describe the dish and become filters.
-    const literal = asked.every((w) => vocabulary.has(w)) && matchText(all.filter((e) => e.restaurant.is_open), asked).length;
-    if (!literal) {
-      const { names: named, ...wishes } = readQuery(typed);
-      asked = [...new Set(named)];
-      reading = wishes;
-    }
-    for (const word of asked) {
-      if (vocabulary.has(word)) terms.push(word);
-      else if (/^\d+$/.test(word)) asked = asked.filter((w) => w !== word);
-      else {
-        const guess = closestWord(word, vocabulary);
-        if (guess) terms.push((corrected[word] = guess));
-        else unknown.push(word);
-      }
-    }
-    terms = [...new Set(terms)];
-  }
+  const { named, terms, corrected, unknown, wishes } = await understand(
+    `${filters.query ?? ''} ${cuisine ? '' : filters.cuisine ?? ''}`, open);
+  const tests = testsFor(filters, wishes, cuisine);
 
-  const tests: { name: string; ok: (e: Entry) => boolean }[] = [];
-  const add = (name: keyof SearchFilters, ok: (e: Entry) => boolean) => {
-    if (filters[name] !== undefined && filters[name] !== false) tests.push({ name, ok });
-  };
-  if (cuisine) tests.push({ name: 'cuisine', ok: (e) => e.restaurant.cuisine === cuisine });
-  add('veg_only', (e) => e.dish.veg_type === 'veg');
-  add('min_spice', (e) => e.dish.spice_level >= filters.min_spice!);
-  add('max_spice', (e) => e.dish.spice_level <= filters.max_spice!);
-  add('max_price', (e) => e.dish.price <= filters.max_price!);
-  add('min_rating', (e) => e.restaurant.rating >= filters.min_rating!);
-  add('max_eta_minutes', (e) => e.eta !== null && e.eta <= filters.max_eta_minutes!);
-
-  if (reading.veg_only) tests.push({ name: 'query', ok: (e) => e.dish.veg_type === 'veg' });
-  if (reading.jain_only) tests.push({ name: 'query', ok: (e) => e.dish.jain_friendly });
-  if (reading.min_spice && filters.min_spice === undefined) tests.push({ name: 'query', ok: (e) => e.dish.spice_level >= reading.min_spice! });
-  if (reading.max_spice && filters.max_spice === undefined) tests.push({ name: 'query', ok: (e) => e.dish.spice_level <= reading.max_spice! });
-  if (reading.max_price && filters.max_price === undefined) tests.push({ name: 'query', ok: (e) => e.dish.price <= reading.max_price! });
-  if (reading.max_eta_minutes && filters.max_eta_minutes === undefined) tests.push({ name: 'query', ok: (e) => e.eta !== null && e.eta <= reading.max_eta_minutes! });
-  if (reading.without) tests.push({ name: 'query', ok: (e) => !e.dish.allergens.some((a) => reading.without!.includes(a)) });
-
-  const open = all.filter((e) => e.restaurant.is_open);
-  const textMatches = asked.length && !terms.length ? [] : matchText(open, terms);
+  const textMatches = named && !terms.length ? [] : matchText(open, terms);
   const filtered = textMatches.filter((e) => tests.every((t) => t.ok(e)));
   const allowed = filtered.filter((e) => !e.blocks.length);
   const blocked = filtered.filter((e) => e.blocks.length);
   const sort = filters.sort_by ?? 'rating';
   const limit = Math.min(Math.max(filters.limit ?? 6, 1), 20);
-
   const closed = restaurants.filter((r) => !r.is_open && terms.length > 0 && terms.every((t) =>
     words(`${r.name} ${r.cuisine}`).includes(t)));
+
   const result: Record<string, unknown> = {
     city: city.name,
     restaurants: group(allowed, user, sort, limit),
     total_matching_dishes: allowed.length,
   };
   if (Object.keys(corrected).length) result.spelling_corrected = corrected;
-  if (Object.keys(reading).length) result.query_read_as = reading;
+  if (Object.keys(wishes).length) result.query_read_as = wishes;
   if (unknown.length) result.words_not_on_any_menu = unknown;
+  const untracked = parseAllergens(filters.without).other_allergens;
+  if (untracked.length) result.only_checked_in_dish_names = untracked;
   if (blocked.length) {
     result.hidden_for_your_safety = {
       ...tally(blocked),
@@ -241,32 +288,28 @@ export async function searchRestaurants(user: Profile, filters: SearchFilters) {
     };
   }
   if (closed.length) result.closed_now = closed.map((r) => ({ restaurant_id: r.id, name: r.name }));
+  if (city.name !== user.city) result.cannot_deliver = `These restaurants are in ${city.name}. They cannot deliver to the user's address in ${user.city}.`;
   if (allowed.length) return result;
 
   // Nothing fits. Say which single limit is in the way, and offer something real.
-  const safe = open.filter((e) => !e.blocks.length);
-  if (textMatches.some((e) => !e.blocks.length)) {
-    const pool = textMatches.filter((e) => !e.blocks.length);
+  const pool = textMatches.filter((e) => !e.blocks.length);
+  if (pool.length) {
     result.relax_one_filter = tests.map((t) => {
       const others = pool.filter((e) => tests.every((o) => o === t || o.ok(e)));
       return others.length ? { drop: t.name, matches: others.length, best: dishView(others.sort(compare[sort])[0], user) } : null;
     }).filter(Boolean);
   }
-  const score = (e: Entry) => terms.filter((t) => e.foodWords.has(t)).length;
-  const passing = safe.filter((e) => tests.every((t) => t.ok(e)));
-  const cuisines = new Set(blocked.map((e) => e.restaurant.cuisine));
-  const best = Math.max(0, ...passing.map(score));
-  const alternatives = best > 0 ? passing.filter((e) => score(e) === best)
-    : cuisines.size && passing.some((e) => cuisines.has(e.restaurant.cuisine))
-      ? passing.filter((e) => cuisines.has(e.restaurant.cuisine))
-      : passing;
-  result.alternatives = group(alternatives, user, sort, 3);
+  const passing = open.filter((e) => !e.blocks.length && tests.every((t) => t.ok(e)));
+  const nearest = passing.length ? passing : open.filter((e) => !e.blocks.length && tests.every((t) => !t.food || t.ok(e)));
+  const byPrice = !passing.length && (filters.max_price ?? wishes.max_price) !== undefined;
+  result.alternatives = group(closest(nearest, blocked, terms), user, byPrice ? 'price' : sort, 3);
   const what = [filters.query, filters.cuisine].filter(Boolean).join(' ') || 'those filters';
   result.message = blocked.length
     ? `Every match for "${what}" in ${city.name} is blocked by your diet or allergies. Nothing was relaxed. See alternatives.`
     : textMatches.length
       ? `Nothing for "${what}" in ${city.name} passes every filter. See relax_one_filter and alternatives.`
       : `Nothing in ${city.name} matches "${what}". See alternatives, and tell the user it is not the same thing.`;
+  if (!passing.length && nearest.length) result.message += ' No other dish is within the limits either, so each alternative breaks one of them. Tell the user which.';
   if (!textMatches.length) result.cuisines_here = [...new Set(restaurants.map((r) => r.cuisine))].sort();
   return result;
 }
@@ -288,13 +331,14 @@ export async function getMenu(user: Profile, restaurantId: string) {
   }));
   return {
     restaurant: view,
-    can_order: restaurant.is_open,
+    can_order: restaurant.is_open && restaurant.city === user.city,
     dish_count: dishes.length,
     dishes: checked.filter((c) => !c.blocks.length).map((c) => dishView(c, user)),
     blocked_dishes: checked.filter((c) => c.blocks.length).map((c) => ({
       dish_id: c.dish.id, name: c.dish.name, reason: `${c.dish.name} ${c.blocks.map((b) => b.reason).join('; it ')}`,
     })),
-    ...(restaurant.is_open ? {} : { message: `${restaurant.name} is closed and cannot take orders right now.` }),
+    ...(!restaurant.is_open ? { message: `${restaurant.name} is closed and cannot take orders right now.` }
+      : restaurant.city !== user.city ? { message: `${restaurant.name} is in ${restaurant.city} and cannot deliver to ${user.city}.` } : {}),
   };
 }
 
