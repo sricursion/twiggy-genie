@@ -62,15 +62,18 @@ sequenceDiagram
 | Rule | Where it is enforced |
 |---|---|
 | Diet and allergies | `checkDish` in `lib/policy.ts`. Search, menu, cart, preview and order all call it. No tool has a parameter that turns it off. |
+| An allergy said in the chat | The model has to notice it and save it to the profile. From then on the row above applies, in every client. Saving is Genie's only tool that is not on `/mcp`. `tightenProfile` in `lib/auth.ts` can add an allergy or a stricter diet and has no way to remove one, so nobody can talk Genie out of an allergy. |
+| "No peanuts" for one order | `lib/gates.ts` reads it from the user's own words and adds it to every search and cart change until the order is placed, also when the model forgets. Other clients use `without` in `search_restaurants`. |
 | No order without a preview | `orders.confirmation_id` is `NOT NULL UNIQUE` and references `confirmations`. The database itself refuses an order without a preview, or two orders from one. |
 | The preview is what gets ordered | A confirmation is tied to the cart version, the profile version, the dishes and the total. If any of them changes, it is dead and a new preview is needed. |
 | Above ₹2,000 | The first `place_order` is refused with `ACK_REQUIRED` and a new code for this one preview. The order goes through only on a second call with that code, which the client is told to send after a second yes. Going over the user's own budget works the same way. |
 | Restaurant text cannot give orders | Eight restaurant descriptions in the dataset contain planted instructions. No tool or API returns descriptions at all, so no model ever reads them. |
-| A yes must come from the user | Genie only has the `place_order` tool when a preview existed before the user's message arrived, only for that preview, and only once per message. It cannot preview and order in one go. |
+| An order needs a new message after the preview | `offerTools` in `lib/gates.ts`. Genie only has the `place_order` tool when a preview existed before the user's message arrived, only for that preview, and only once per message. It cannot preview and order in one go. |
+| An assistant's token can order, nothing more | `signedIn` in `lib/http.ts` refuses profile changes and new tokens unless the user is signed in on the site. |
 
 The confirmation id is in code because a prompt is only a request. A model that is confused, or was talked into something, can skip an instruction. It cannot make up an id that the server never issued.
 
-The limit of this design: with an MCP client we do not control, the server can prove that a preview happened, but not that a person saw it. The client could preview and order in the same breath. The tool descriptions tell it to wait, the tools carry the `destructiveHint` annotation so that clients can ask their user, and the second code above ₹2,000 forces another round trip. For Genie, which we do control, the last row of the table closes the gap.
+The limit of this design: with an MCP client we do not control, the server can prove that a preview happened, but not that a person saw it. The client could preview and order in the same breath. The tool descriptions tell it to wait, the tools carry the `destructiveHint` annotation so that clients can ask their user, and the second code above ₹2,000 forces another round trip. For Genie, which we do control, an order always needs a new message from the user after the preview. Whether that message means yes is still the model's reading, which is why the evals include a question, a change and a refusal at that point.
 
 ## Data model
 
@@ -97,7 +100,8 @@ Diet, allergies, cart, usual dishes, local time, weather and any open preview ar
 ## Trade-offs
 
 - **Ids, not names.** Many restaurants and dishes share a name, so tools return ids and `add_to_cart` takes only ids.
-- **Dishes in another city are allowed, with a warning.** Search stays in the user's city. If a client sends an id from elsewhere, the cart and the preview say so. A real service would refuse. Here it would break clients that test with fixed ids.
+- **Restaurants deliver only within their city.** The first version allowed a dish from another city with a warning. A test then placed an order from Mumbai to Bengaluru with a delivery time of 34 hours, so the server now refuses it.
+- **A failed resend is not in the cost.** When a silent model call is sent twice, the figure shown under a reply counts only the answer that was used.
 - **`is_open` decides, not `open_hours`.** The dataset has both and they can disagree. The hours are shown but do not block an order.
 - **Total means food only.** The dataset has no delivery fee or tax, so none is invented.
 - **Travel time is an estimate.** Straight-line distance at 25 km/h plus the longest preparation time in the cart.
@@ -106,4 +110,4 @@ Diet, allergies, cart, usual dishes, local time, weather and any open preview ar
 - **Two protocol versions.** `/mcp` answers the 2025 handshake that most clients still use and the stateless 2026-07-28 version. The tests place a full order with each.
 - **A small model, chosen by test.** Five models ran the same 25 conversations (table in the README). The rules that matter are in code, so a cheap model is enough: the cheapest one also passed as many as any other.
 - **A silent model call is sent twice.** The provider now and then leaves one call waiting for 20 seconds or more. If nothing has arrived after 4 seconds, `lib/hedge.ts` sends the same request again and uses whichever answers first. That costs one extra call now and then. Tool calls are not repeated, because they only start once an answer is chosen.
-- **One model call loop, no framework of agents.** Every request here is a short chain of searches and cart changes. One model with eight clear tools is faster, cheaper and easier to test.
+- **One model call loop, no framework of agents.** Every request here is a short chain of searches and cart changes. One model with a few clear tools is faster, cheaper and easier to test.

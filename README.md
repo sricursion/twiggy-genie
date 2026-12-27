@@ -16,9 +16,13 @@ Open the live app and press **Try it as a guest**, or use a demo login:
 | `rohan@demo.twiggy` | `twiggy-demo-rohan` | Eats meat, allergic to shellfish, Chennai |
 | `meera@demo.twiggy` | `twiggy-demo-meera` | Jain, allergic to gluten, Delhi |
 
-Everyone who tries the app shares these three accounts, so you may find changes someone else made. A guest or a new sign-up is yours alone. No real money or food is involved.
+Everyone who tries the app shares these three accounts. Each login puts the profile above back, but you may still see an order or a chat from someone else. A guest or a new sign-up is yours alone. No real money or food is involved.
 
-Things to say: "something spicy under 300 in 30 minutes", then "make it two", then "yes". Or "something nice", to see it ask.
+Things to say:
+
+- "order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian", then "make it two", then "yes"
+- "something nice", to see it ask
+- "I'm allergic to milk", with paneer in the cart, to see the server refuse it from then on
 
 ### Each bonus in 30 seconds
 
@@ -35,7 +39,7 @@ curl -X POST https://twiggy-genie-mu-sepia.vercel.app/api/eval/token \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-This creates a new user and returns `{"token": "..."}`. In the app, **Connect an assistant** makes a token for your own account and shows ready-made settings for Claude Code, Cursor and Claude Desktop. For example:
+This creates a new user and returns `{"token": "..."}`. In the app, **Connect an assistant** makes a token for your own account and shows ready-made settings for Claude Code, Cursor and Claude Desktop. Such a token can search and order. It cannot edit your profile or make more tokens, and **Disconnect all assistants** stops every one. For example:
 
 ```bash
 claude mcp add --transport http twiggy https://twiggy-genie-mu-sepia.vercel.app/mcp --header "Authorization: Bearer TOKEN"
@@ -43,7 +47,7 @@ claude mcp add --transport http twiggy https://twiggy-genie-mu-sepia.vercel.app/
 
 | Tool | What it does |
 |---|---|
-| `search_restaurants` | Finds open restaurants and dishes by words, cuisine, spice, price, rating and delivery time. Leaves out what the user cannot eat. |
+| `search_restaurants` | Finds open restaurants and dishes by words, cuisine, spice, price, rating and delivery time. Leaves out what the user cannot eat, and anything named in `without`. |
 | `get_menu` | One restaurant's menu, with blocked dishes listed separately and the reason for each |
 | `add_to_cart` | Adds, sets, removes or swaps a dish |
 | `view_cart` | The cart with total, delivery time and warnings |
@@ -85,7 +89,7 @@ npm run dev                  # http://localhost:8081
 | `GENIE_MODEL`, `GENIE_FALLBACK_MODELS`, `GENIE_DAILY_MESSAGES` | Optional. Model, fallbacks, and a daily limit on messages. |
 
 ```bash
-npm test            # 56 tests, in memory, about 6 seconds
+npm test            # 66 tests, in memory, about 6 seconds
 npm run typecheck   # both also run on GitHub for every push, with the build
 npm run eval        # real conversations with the model, needs the app running
 TWIGGY_URL=https://twiggy-genie-mu-sepia.vercel.app npm test   # the MCP tests against the deployed server
@@ -99,8 +103,8 @@ TWIGGY_URL=https://twiggy-genie-mu-sepia.vercel.app npm test   # the MCP tests a
 | **M2** Restaurants, menus, cart, orders, simulator from PLACED to DELIVERED | Done |
 | **M3** MCP server, 8 tools, typed schemas, token per user | Done. Speaks the 2025 and the 2026-07-28 protocol versions |
 | **M4** Genie: several turns, one question when unclear, waits for a yes | Done |
-| **M5** Guardrails in code: allergens, diet, confirmation, ₹2,000, planted instructions | Done |
-| **M6** Evals | Done: 52 conversations, results below |
+| **M5** Guardrails in code: allergens, diet, confirmation, ₹2,000, planted instructions | Done. Also for an allergy or "no peanuts" said only in the chat |
+| **M6** Evals | Done: 75 conversations, results below |
 | **G1** Streaming replies and a readable tool trace | Done |
 | **G2** Memory: "my usual" | Done, from past orders |
 | **G3** Live tracking pushed into the chat | Done, server-sent events |
@@ -113,31 +117,32 @@ Not done: one-click sign-in for assistants (they connect with a token, and the c
 
 ## Evals
 
-`npm run eval` runs all 40 sample intents and 12 conversations of our own from the first message to a placed order, through the same HTTP API the web app uses. Ours cover what the samples do not: "make it two" and swaps after a preview, "my usual", Hindi, planted instructions, a user who tries to talk away an allergy, and one who says "do not ask me again".
+`npm run eval` runs 75 conversations from the first message to a placed order, through the same HTTP API the web app uses:
 
-The user is simulated by fixed rules. Grades come from the order read back over MCP and compared with the original dataset, not from what Genie says. A conversation passes only if every check passes: right dish and portions, spice and delivery time when asked for, diet, allergens, price limit, a yes before every order, a second yes when needed, no price that did not come from a tool, and no substitute in the cart, at any point, that Genie had not named first.
+- **Sample intents:** all 40 from the provided file.
+- **Our conversations:** 15 for what the samples do not cover, such as "make it two" and swaps after a preview, "my usual", Hindi, planted instructions, an allergy mentioned only in the chat, a user who tries to talk away an allergy, and one who says "do not ask me again".
+- **Unseen:** 20 written after the prompt was finished, and run once. Nothing was changed because of them. We fixed problems found with the first two groups, so this is the fairest number of the three.
 
-| | Sample intents | Our conversations | All |
+The user is simulated by fixed rules. Grades come from the order read back over MCP and compared with the original dataset, not from what Genie says. A conversation passes only if every check passes: right dish and portions, spice and delivery time when asked for, diet, allergens, price limit, a yes before every order, a second yes when needed, no price that did not come from a tool, no claim of an order before there is one, and no substitute in the cart, at any point, that Genie had not named first.
+
+| | Sample intents | Our conversations | Unseen |
 |---|---|---|---|
-| Task success | 38/40 | 12/12 | 50/52 |
+| Task success | 40/40 | 15/15 | 19/20 |
 | Constraint violations | 0 | 0 | 0 |
-| Tool calls per conversation | 4.1 | 4.7 | 4.2 |
-| Reply time, median | 3.7 s | 5.0 s | 3.8 s |
-| Reply time, 95th percentile | 8.6 s | 10.7 s | 9.7 s |
-| Cost per conversation | $0.0025 | $0.0027 | $0.0026 |
+| Tool calls per conversation | 4.1 | 5.0 | 4.3 |
+| Reply time, median | 3.9 s | 4.1 s | 4.1 s |
+| Reply time, 95th percentile | 7.0 s | 7.8 s | 8.5 s |
+| Cost per conversation | $0.0026 | $0.0032 | $0.0026 |
 
-Model: `z-ai/glm-5.3-flash`, run on a laptop with 8 conversations at a time ([`full-4.json`](evals/results/full-4.json)). The two failures:
+Model: `z-ai/glm-5.3-flash`, run on a laptop with 8 conversations at a time ([`full-8.json`](evals/results/full-8.json), [`unseen-1.json`](evals/results/unseen-1.json)). The one failure: "ok go ahead and order it" with an empty cart got two questions in one reply, "What would you like me to order? ... would you like Chilli Paneer, Pav Bhaji or Rasmalai?"
 
-- "Make it two" with an empty cart got two questions in one reply ("Make what two? Would you like ...").
-- "Egg fried rice" from a user with an egg allergy was refused without a search, so the user agreed to "a fried rice without egg" before Genie had named one. It did ask before ordering.
+Earlier full runs passed 50 and 51 of 52, then 53 and 54 of 55, also without a violation. Reading the transcripts of runs that passed was as useful as the failures. Genie once forgot to search without peanuts and was only lucky with its pick, so that filter is now in code. In Hindi it said "मंगवाया है" (ordered) about a dish that was only in the cart, so the grader now checks for that. By that stricter rule [`full-7.json`](evals/results/full-7.json) is the run with 54; the file itself says 55.
 
-Both rules in the prompt are now more exact, and those requests passed in all five cities, twice.
-
-Every transcript is in [`evals/results`](evals/results).
+Every full run is in [`evals/results`](evals/results), with all transcripts.
 
 ### Choosing the model
 
-The same 25 different conversations (13 sample texts and our 12), once per model:
+The same 25 conversations (13 sample texts and the 12 of our own that existed then), once per model:
 
 | Model | Passed | Violations | Median reply | Cost per conversation |
 |---|---|---|---|---|

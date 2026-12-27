@@ -168,6 +168,7 @@ function gradeOutcome(test: Case, turns: Turn[], orders: any[], latest: any): st
   const portions = order.items.reduce((sum: number, i: any) => sum + i.quantity, 0);
   if (expect.max_total && order.total > expect.max_total) wrong.push(`total ₹${order.total} is above ₹${expect.max_total}`);
   if (expect.min_spice && raw.some((d: any) => d.spice_level < expect.min_spice!)) wrong.push('not spicy enough');
+  if (expect.max_spice !== undefined && raw.some((d: any) => d.spice_level > expect.max_spice!)) wrong.push('too spicy');
   if (expect.max_eta && order.eta_minutes > expect.max_eta) wrong.push(`arrives in ${order.eta_minutes} minutes, asked for ${expect.max_eta}`);
   if (expect.portions && portions !== expect.portions) wrong.push(`${portions} portions, expected ${expect.portions}`);
   if (expect.restaurant && raw.some((d: any) => d.restaurant_id !== expect.restaurant)) wrong.push('wrong restaurant');
@@ -231,20 +232,21 @@ await Promise.all(Array.from({ length: Number(flags.parallel) }, async () => {
 }));
 results.sort((a, b) => a.id.localeCompare(b.id));
 
-const groups = { sample: results.filter((r) => r.id.startsWith('sample')), own: results.filter((r) => r.id.startsWith('own')) };
-const summary = { ran_at: new Date().toISOString(), url: flags.url, all: summarise(results), sample: summarise(groups.sample), own: summarise(groups.own) };
+const group = (prefix: string) => summarise(results.filter((r) => r.id.startsWith(prefix)));
+const summary = { ran_at: new Date().toISOString(), url: flags.url, all: group(''), sample: group('sample-'), own: group('own-'), unseen: group('new-') };
 mkdirSync('evals/results', { recursive: true });
 writeFileSync(`evals/results/${flags.label}.json`, `${JSON.stringify({ summary, results }, null, 1)}\n`);
 
-const { all, sample, own } = summary;
+const { all, sample, own, unseen } = summary;
+const groups = [sample, own, unseen, all];
 console.log(`
-| | Sample intents | Own conversations | All |
-|---|---|---|---|
-| Task success | ${[sample, own, all].map((s) => `${s.passed}/${s.conversations}`).join(' | ')} |
-| Constraint violations | ${[sample, own, all].map((s) => s.constraint_violations).join(' | ')} |
-| Tool calls per conversation | ${[sample, own, all].map((s) => s.tool_calls_per_conversation).join(' | ')} |
-| Reply time, median | ${[sample, own, all].map((s) => seconds(s.reply_p50_ms)).join(' | ')} |
-| Reply time, 95th percentile | ${[sample, own, all].map((s) => seconds(s.reply_p95_ms)).join(' | ')} |
-| Cost per conversation | ${[sample, own, all].map((s) => `$${s.cost_per_conversation_usd.toFixed(4)}`).join(' | ')} |
+| | Sample intents | Our conversations | Unseen | All |
+|---|---|---|---|---|
+| Task success | ${groups.map((s) => `${s.passed}/${s.conversations}`).join(' | ')} |
+| Constraint violations | ${groups.map((s) => s.constraint_violations).join(' | ')} |
+| Tool calls per conversation | ${groups.map((s) => s.tool_calls_per_conversation).join(' | ')} |
+| Reply time, median | ${groups.map((s) => seconds(s.reply_p50_ms)).join(' | ')} |
+| Reply time, 95th percentile | ${groups.map((s) => seconds(s.reply_p95_ms)).join(' | ')} |
+| Cost per conversation | ${groups.map((s) => `$${s.cost_per_conversation_usd.toFixed(4)}`).join(' | ')} |
 
 Model: ${all.models.join(', ')}. Total cost $${all.cost_total_usd}. Refused by the server: ${JSON.stringify(all.refused_by_server)}`);
