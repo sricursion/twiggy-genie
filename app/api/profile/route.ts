@@ -8,4 +8,4 @@ export const GET = signedIn(async (user) => ({ user }));
 export const PATCH = signedIn(async (user, request) => {
   const body = await readJson(request);
   return updateProfile(user, Object.fromEntries(Object.entries(body).filter(([key]) => FIELDS.includes(key))));
-});
+}, { assistants: false });

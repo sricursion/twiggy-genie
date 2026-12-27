@@ -1,7 +1,7 @@
 import { db, type Queryable } from './db';
 import { ToolError } from './errors';
 import { defaultAddress, parseAllergens, parseBudget, parseDiet, resolveCity } from './profile';
-import type { Profile } from './policy';
+import type { Diet, Profile } from './policy';
 import { hashPassword, randomId, sha256, verifyPassword } from './secrets';
 
 const PROFILE_COLUMNS =
@@ -33,6 +33,8 @@ async function normalise(input: ProfileInput) {
   const diet = parseDiet(input.diet);
   if (!diet) notes.push('No diet given, so no diet limits apply.');
   if (!cityGiven) notes.push(`No city given, so ${city.name} is used.`);
+  const budget = parseBudget(input.budget);
+  if (budget === null && clean(input.budget, 40)) notes.push(`"${clean(input.budget, 40)}" is not a budget we can use, so none is set.`);
   if (!city.served) notes.push(`Twiggy has no restaurants in ${city.name}.`);
   if (parsed.other_allergens.length) {
     notes.push(`Menu data has no tag for ${parsed.other_allergens.join(', ')}. Dishes are only blocked when the name mentions it.`);
@@ -45,7 +47,7 @@ async function normalise(input: ProfileInput) {
       lat: city.lat,
       lng: city.lng,
       address: clean(input.address, 200) || defaultAddress(city.name),
-      budget: parseBudget(input.budget),
+      budget,
     },
     notes,
   };
@@ -97,6 +99,24 @@ export async function updateProfile(user: Profile, input: ProfileInput) {
   return { user: rows[0], notes };
 }
 
+const STRICTER: Diet[] = ['nonveg', 'eggetarian', 'veg', 'jain'];
+
+/**
+ * What a user can change by saying it in the chat: one more allergy, or a
+ * stricter diet. Taking something off needs the profile form, so nobody can
+ * talk Genie out of an allergy.
+ */
+export async function tightenProfile(userId: string, said: { allergies?: string[]; diet?: Diet }): Promise<Profile> {
+  const user = await reloadUser(await db(), userId);
+  const before = [...user.allergens, ...user.other_allergens];
+  const diet = said.diet && STRICTER.indexOf(said.diet) > STRICTER.indexOf(user.diet) ? said.diet : user.diet;
+  const { allergens, other_allergens } = parseAllergens([...(said.allergies ?? []), ...before]);
+  const news = [...allergens, ...other_allergens].some((a) => !before.includes(a));
+  // An unchanged profile keeps its version, so a preview that is still right stays valid.
+  if (!news && diet === user.diet) return user;
+  return (await updateProfile(user, { diet, allergens: [...(said.allergies ?? []), ...before] })).user;
+}
+
 export async function checkLogin(email: string, password: string): Promise<Profile> {
   const rows = await (await db()).query(
     `select ${PROFILE_COLUMNS}, password_hash from users where email = $1`, [email]);
@@ -123,17 +143,22 @@ export async function revokeToken(token: string): Promise<void> {
   await (await db()).query('delete from tokens where token_hash = $1', [sha256(token)]);
 }
 
-export async function userForToken(token: string): Promise<{ user: Profile; expiresAt: Date } | null> {
+/** Cuts off every assistant this user has connected. */
+export async function revokeAssistants(userId: string): Promise<number> {
+  return (await (await db()).query(`delete from tokens where user_id = $1 and kind = 'mcp' returning 1`, [userId])).length;
+}
+
+export async function userForToken(token: string): Promise<{ user: Profile; kind: 'session' | 'mcp'; expiresAt: Date } | null> {
   if (!/^tg_[\w-]{43}$/.test(token)) return null;
   const rows = await (await db()).query(
-    `select u.*, t.token_expires_at
+    `select u.*, t.token_kind, t.token_expires_at
      from (select ${PROFILE_COLUMNS} from users) u
-     join (select user_id, token_hash, expires_at as token_expires_at from tokens) t on t.user_id = u.id
+     join (select user_id, token_hash, kind as token_kind, expires_at as token_expires_at from tokens) t on t.user_id = u.id
      where t.token_hash = $1 and t.token_expires_at > now()`,
     [sha256(token)]);
   if (!rows[0]) return null;
-  const { token_expires_at, ...user } = rows[0];
-  return { user: user as Profile, expiresAt: new Date(token_expires_at) };
+  const { token_kind, token_expires_at, ...user } = rows[0];
+  return { user: user as Profile, kind: token_kind, expiresAt: new Date(token_expires_at) };
 }
 
 export async function reloadUser(q: Queryable, userId: string): Promise<Profile> {

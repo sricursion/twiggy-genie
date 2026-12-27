@@ -5,7 +5,7 @@ import { clientIp, open, readJson } from '@/lib/http';
 // token for it. Missing fields get defaults, because test harnesses vary.
 export const POST = open(async (request) => {
   await limitRate(`eval:${clientIp(request)}`, 120, 60);
-  await limitRate('eval:all', 5000, 86_400);
+  await limitRate('eval:all', 50_000, 86_400);
   const body = await readJson(request);
   const profile = body.profile && typeof body.profile === 'object' ? { ...body, ...body.profile } : body;
   const { user, notes } = await createUser({

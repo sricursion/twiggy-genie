@@ -7,11 +7,16 @@ import { GET as viewGroup, POST as joinGroup } from '../app/api/group/[code]/rou
 import { POST as startGroup } from '../app/api/group/route';
 import { POST as place } from '../app/api/orders/route';
 import { POST as preview } from '../app/api/orders/preview/route';
-import { PATCH as editProfile } from '../app/api/profile/route';
+import { GET as readProfile, PATCH as editProfile } from '../app/api/profile/route';
 import { GET as ideas } from '../app/api/suggestions/route';
+import { DELETE as disconnect, POST as newToken } from '../app/api/tokens/route';
+import { tightenProfile } from '../lib/auth';
 import { openChoices } from '../lib/catalog';
+import { seedDemoUsers } from '../lib/demo';
+import { leaveOut, offerTools, saidToLeaveOut } from '../lib/gates';
+import { previewSeen } from '../lib/genie';
 import { forWeather } from '../lib/suggest';
-import { isLive, sql, startDatabase } from './helpers';
+import { connectWith, isLive, sql, startDatabase } from './helpers';
 
 const ORIGIN = 'http://twiggy.test';
 type Handler = (request: Request, context: { params: Promise<any> }) => Promise<Response>;
@@ -142,6 +147,76 @@ describe.skipIf(isLive)('web API', () => {
     expect(made.status).toBe(201);
     expect(made.data.user).toMatchObject({ kind: 'guest', name: 'Guest', diet: 'jain', address: 'City centre, Bengaluru' });
     expect(await sql(`select 1 from users where email = 'victim@example.com'`)).toEqual([]);
+  });
+
+  it('lets an assistant order but not edit the profile or make tokens, and can cut it off', async () => {
+    const { cookie } = await member();
+    const { token } = (await call(newToken, { cookie, body: {} })).data;
+    const assistant = `twiggy_session=${token}`;
+    expect((await call(editProfile, { cookie: assistant, method: 'PATCH', body: { allergens: [] } })).data.error.code).toBe('NOT_FOR_ASSISTANTS');
+    expect((await call(newToken, { cookie: assistant, body: {} })).status).toBe(403);
+    expect((await call(readProfile, { cookie })).data.user.allergens).toEqual(['peanut']);
+    expect((await (await connectWith(token)).call('view_cart')).total).toBe(0);
+    expect((await call(disconnect, { cookie, method: 'DELETE' })).data).toEqual({ revoked: 1 });
+    await expect(connectWith(token)).rejects.toThrow();
+    expect((await call(readCart, { cookie })).status).toBe(200);
+  });
+
+  it('saves an allergy said in the chat, and cannot be talked out of one', async () => {
+    const { cookie, made } = await member({ diet: 'nonveg', allergens: ['peanut'] });
+    const { id } = made.data.user;
+    const soy = await dish(`'soy' = any(d.allergens) and not 'peanut' = any(d.allergens)`);
+    await call(changeCart, { cookie, body: { dish_id: soy.id } });
+    const { confirmation_id } = (await call(preview, { cookie, body: {} })).data;
+    expect(await tightenProfile(id, { allergies: ['peanuts'], diet: 'nonveg' })).toMatchObject({ profile_version: 1 });
+    expect(await tightenProfile(id, { allergies: ['Soya'], diet: 'eggetarian' })).toMatchObject({ allergens: ['peanut', 'soy'], diet: 'eggetarian' });
+    expect(await tightenProfile(id, { allergies: [], diet: 'nonveg' })).toMatchObject({ allergens: ['peanut', 'soy'], diet: 'eggetarian' });
+    expect((await call(place, { cookie, body: { confirmation_id } })).data.error).toBeDefined();
+    expect((await call(changeCart, { cookie, body: { dish_id: soy.id } })).data.error.code).toBe('ALLERGEN_BLOCKED');
+  });
+
+  it('gives Genie place_order only for a preview from before the message, once', async () => {
+    const { cookie, made } = await member();
+    const sent: any[] = [];
+    const tools: any = { view_cart: {}, place_order: { execute: async (input: any) => { sent.push(input); return 'placed'; } } };
+    expect(offerTools(tools, await previewSeen(made.data.user))).not.toHaveProperty('place_order');
+
+    await call(changeCart, { cookie, body: { dish_id: (await dish(`d.veg_type = 'veg' and not 'peanut' = any(d.allergens)`)).id } });
+    const { confirmation_id } = (await call(preview, { cookie, body: {} })).data;
+    const seen = await previewSeen(made.data.user);
+    expect(seen!.id).toBe(confirmation_id);
+    const { place_order }: any = offerTools(tools, seen);
+    expect(JSON.stringify(await place_order.execute({ confirmation_id: 'made-up' }))).toContain('PREVIEW_NOT_SEEN');
+    expect(await place_order.execute({ confirmation_id })).toBe('placed');
+    expect(JSON.stringify(await place_order.execute({ confirmation_id }))).toContain('ONE_TRY_PER_MESSAGE');
+    expect(sent).toEqual([{ confirmation_id }]);
+  });
+
+  it('keeps "no peanuts" out of searches and the cart, also when the model forgets it', async () => {
+    const say = (text: string): any => ({ id: text, role: 'user', parts: [{ type: 'text', text }] });
+    const ordered: any = { id: 'o', role: 'assistant', parts: [{ type: 'dynamic-tool', toolName: 'place_order', toolCallId: 'c', state: 'output-available', input: {}, output: {} }] };
+    const avoid = saidToLeaveOut([say("something spicy under 300, no peanuts, I'm vegetarian"), say('another one please')]);
+    expect(avoid).toEqual(['peanut']);
+    expect(saidToLeaveOut([say('no peanuts'), ordered, say('something sweet')])).toEqual([]);
+    const calls: any[] = [];
+    const log = (name: string) => ({ execute: async (input: any) => { calls.push([name, input]); return 'done'; } });
+    const { search_restaurants, add_to_cart }: any = leaveOut({ search_restaurants: log('search'), add_to_cart: log('add') } as any, avoid);
+    await search_restaurants.execute({ query: 'spicy' });
+    expect(JSON.stringify(await add_to_cart.execute({ dish_id: (await dish(`'peanut' = any(d.allergens)`)).id }))).toContain('LEFT_OUT_THIS_TIME');
+    const fine = { dish_id: (await dish(`not 'peanut' = any(d.allergens)`)).id };
+    await add_to_cart.execute(fine);
+    expect(calls).toEqual([['search', { query: 'spicy', without: ['peanut'] }], ['add', fine]]);
+  });
+
+  it('puts a demo account back to its printed profile at each login', async () => {
+    await seedDemoUsers();
+    const asha = { email: 'asha@demo.twiggy', password: 'twiggy-demo-asha' };
+    const first = await call(login, { body: asha });
+    await call(editProfile, { cookie: first.cookie, method: 'PATCH', body: { allergens: [], diet: 'nonveg', city: 'Pune' } });
+    const { data } = await call(login, { body: asha });
+    expect(data.user).toMatchObject({ diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', address: 'City centre, Bengaluru', budget: 500 });
+    const again = await call(login, { body: asha });
+    expect(again.data.user.profile_version).toBe(data.user.profile_version);
   });
 
   it('tells Genie the difference between closed and open with nothing suitable', async () => {
