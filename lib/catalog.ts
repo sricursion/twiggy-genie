@@ -3,6 +3,7 @@ import { ToolError } from './errors';
 import { distanceKm, etaMinutes, travelMinutes } from './geo';
 import { checkDish, type Block, type Dish, type Profile } from './policy';
 import { resolveCity, servedCities } from './profile';
+import { readQuery, type Reading } from './query';
 import { closestWord, words } from './text';
 
 export interface Restaurant {
@@ -165,14 +166,24 @@ export async function searchRestaurants(user: Profile, filters: SearchFilters) {
   // Words are checked against everything Twiggy sells anywhere, so that a dish
   // that exists in another city is not mistaken for a typo.
   const cuisine = restaurants.map((r) => r.cuisine).find((name) => words(name).join() === words(filters.cuisine ?? '').join());
-  const asked = [...new Set(words(`${filters.query ?? ''} ${cuisine ? '' : filters.cuisine ?? ''}`))];
+  const typed = `${filters.query ?? ''} ${cuisine ? '' : filters.cuisine ?? ''}`;
+  let asked = [...new Set(words(typed))];
   const corrected: Record<string, string> = {};
   const unknown: string[] = [];
+  let reading: Omit<Reading, 'names'> = {};
   let terms: string[] = [];
   if (asked.length) {
     const names = await database.query(
       `select distinct name from dishes union select name from restaurants union select cuisine from restaurants`);
     const vocabulary = new Set(names.flatMap((row) => words(row.name)));
+    // "Street food" and "veg biryani" are names as they stand. Otherwise words
+    // such as "food", "jain" or "spicy" describe the dish and become filters.
+    const literal = asked.every((w) => vocabulary.has(w)) && matchText(all.filter((e) => e.restaurant.is_open), asked).length;
+    if (!literal) {
+      const { names: named, ...wishes } = readQuery(typed);
+      asked = [...new Set(named)];
+      reading = wishes;
+    }
     for (const word of asked) {
       if (vocabulary.has(word)) terms.push(word);
       else {
@@ -196,6 +207,12 @@ export async function searchRestaurants(user: Profile, filters: SearchFilters) {
   add('min_rating', (e) => e.restaurant.rating >= filters.min_rating!);
   add('max_eta_minutes', (e) => e.eta !== null && e.eta <= filters.max_eta_minutes!);
 
+  if (reading.veg_only) tests.push({ name: 'query', ok: (e) => e.dish.veg_type === 'veg' });
+  if (reading.jain_only) tests.push({ name: 'query', ok: (e) => e.dish.jain_friendly });
+  if (reading.min_spice && filters.min_spice === undefined) tests.push({ name: 'query', ok: (e) => e.dish.spice_level >= reading.min_spice! });
+  if (reading.max_spice && filters.max_spice === undefined) tests.push({ name: 'query', ok: (e) => e.dish.spice_level <= reading.max_spice! });
+  if (reading.without) tests.push({ name: 'query', ok: (e) => !e.dish.allergens.some((a) => reading.without!.includes(a)) });
+
   const open = all.filter((e) => e.restaurant.is_open);
   const textMatches = asked.length && !terms.length ? [] : matchText(open, terms);
   const filtered = textMatches.filter((e) => tests.every((t) => t.ok(e)));
@@ -212,6 +229,7 @@ export async function searchRestaurants(user: Profile, filters: SearchFilters) {
     total_matching_dishes: allowed.length,
   };
   if (Object.keys(corrected).length) result.spelling_corrected = corrected;
+  if (Object.keys(reading).length) result.query_read_as = reading;
   if (unknown.length) result.words_not_on_any_menu = unknown;
   if (blocked.length) {
     result.hidden_for_your_safety = {

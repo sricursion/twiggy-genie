@@ -1,0 +1,12 @@
+{
+  "veg": ["veg", "vegetarian", "vegan", "shakahari"],
+  "jain": ["jain"],
+  "spicy": ["spicy", "spiciest", "hot", "fiery", "teekha", "tikha"],
+  "mild": ["mild", "bland"],
+  "negation": ["no", "not", "non", "without", "less", "zero"],
+  "generic": [
+    "a", "an", "the", "of", "for", "with", "and", "or", "in", "near", "nearby", "me", "my", "some", "any", "please", "very", "too", "kuch",
+    "something", "anything", "food", "khana", "meal", "dish", "item", "option", "restaurant", "place", "order", "delivery", "friendly", "pure",
+    "breakfast", "lunch", "dinner", "brunch", "supper", "snack", "light", "quick", "fast", "cheap", "best", "good", "nice", "tasty", "popular", "top", "rated"
+  ]
+}

@@ -394,6 +394,26 @@ describe('search', () => {
     expect(both.restaurants[0].dishes.every((d: any) => d.name.startsWith('Schezwan'))).toBe(true);
   });
 
+  it('turns describing words into filters instead of finding nothing', async () => {
+    const s = await connect({ diet: 'nonveg', allergens: [], city: 'Delhi' });
+    const dishes = async (query: string) => {
+      const found = await s.call('search_restaurants', { query, limit: 20 });
+      return { found, list: found.restaurants.flatMap((r: any) => r.dishes) };
+    };
+    const jain = await dishes('light jain lunch');
+    expect(jain.list.length).toBeGreaterThan(5);
+    expect(jain.list.every((d: any) => d.jain_friendly)).toBe(true);
+    const free = await dishes('gluten free vegetarian food');
+    expect(free.list.length).toBeGreaterThan(5);
+    expect(free.list.every((d: any) => d.veg_type === 'veg' && !d.allergens.includes('gluten'))).toBe(true);
+    expect((await dishes('something spicy')).list.every((d: any) => d.spice_level >= 3)).toBe(true);
+    expect((await dishes('paneer, not too spicy')).list.every((d: any) => /paneer/i.test(d.name) && d.spice_level <= 2)).toBe(true);
+    expect((await dishes('non veg')).list.length).toBeGreaterThan(5);
+    expect((await dishes('chinese food')).found.restaurants.every((r: any) => r.cuisine === 'Chinese')).toBe(true);
+    expect((await dishes('street food')).found.restaurants.every((r: any) => r.cuisine === 'Street Food')).toBe(true);
+    expect((await dishes('sushi')).list).toEqual([]);
+  });
+
   it('forgives spelling and names the filter that is in the way', async () => {
     const s = await connect({ diet: 'nonveg', allergens: [], city: 'Mumbai' });
     const typo = await s.call('search_restaurants', { query: 'chiken biriyani' });

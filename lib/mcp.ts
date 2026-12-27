@@ -138,7 +138,7 @@ export function buildServer(user: Profile): McpServer {
     title: 'Search restaurants and dishes',
     description: `Find restaurants in the user's city together with the dishes that match. Only dishes the user can eat are listed, only open restaurants are listed, and delivery time is already worked out. All filters can be combined in one call. "Spicy" usually means min_spice 3. When nothing fits, the result says which single filter is in the way and offers alternatives.`,
     inputSchema: z.object({
-      query: z.string().max(100).optional().describe('Dish, cuisine or restaurant name, for example "chicken biryani". Leave out words like "tasty" or "cheap".'),
+      query: z.string().max(100).optional().describe('Dish, cuisine or restaurant name, for example "chicken biryani". Use the other fields for spice, price and time. Diet and allergies are applied by themselves.'),
       cuisine: z.string().max(60).optional().describe('South Indian, North Indian, Chinese, Street Food, Healthy, Seafood, Biryani or Desserts'),
       veg_only: z.boolean().optional().describe('Only vegetarian dishes, even if the user eats meat'),
       min_spice: z.number().int().optional().describe('0 to 5'),
