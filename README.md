@@ -1,0 +1,122 @@
+# Twiggy Genie
+
+Order food by saying what you feel like eating. Genie searches real menus, checks every dish against your diet and allergies, shows you the total, and orders only after you say yes. The same shop is open to any MCP client at `/mcp`.
+
+- **Live app:** LIVE_URL
+- **MCP endpoint:** LIVE_URL/mcp (Streamable HTTP, bearer token)
+- **How it is built, and why:** [ARCHITECTURE.md](ARCHITECTURE.md)
+
+## Try it
+
+Open the live app and press **Try it as a guest**, or use a demo login:
+
+| Email | Password | Profile |
+|---|---|---|
+| `asha@demo.twiggy` | `twiggy-demo-asha` | Vegetarian, allergic to peanut, Bengaluru |
+| `rohan@demo.twiggy` | `twiggy-demo-rohan` | Eats meat, allergic to shellfish, Chennai |
+| `meera@demo.twiggy` | `twiggy-demo-meera` | Jain, allergic to gluten, Delhi |
+
+These accounts are public on purpose. No real money or food is involved.
+
+Things to say: "something spicy under 300 in 30 minutes", then "make it two", then "yes". Or "bhai kuch meetha khilao". Or "something nice", to see it ask.
+
+## Get a test token for MCP
+
+```bash
+curl -X POST LIVE_URL/api/eval/token \
+  -H 'Content-Type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
+This creates a new user and returns `{"token": "..."}`. In the app, **Connect an assistant** makes a token for your own account and shows ready-made settings for Claude Code, Cursor and Claude Desktop. For example:
+
+```bash
+claude mcp add --transport http twiggy LIVE_URL/mcp --header "Authorization: Bearer TOKEN"
+```
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Finds open restaurants and dishes by words, cuisine, spice, price, rating and delivery time. Leaves out what the user cannot eat. |
+| `get_menu` | One restaurant's menu, with blocked dishes listed separately and the reason for each |
+| `add_to_cart` | Adds, sets, removes or swaps a dish |
+| `view_cart` | The cart with total, delivery time and warnings |
+| `preview_order` | Orders nothing. Returns the final total and a `confirmation_id` |
+| `place_order` | Needs that `confirmation_id`. Above ₹2,000 or the user's budget it also needs a second yes |
+| `track_order` | Status and timeline |
+| `cancel_order` | Works until the kitchen starts |
+
+All tools have typed input and output schemas. Errors say what went wrong and what to do next.
+
+## Run it on your computer
+
+You need Node 22 or later. There is no database to install.
+
+```bash
+npm install
+cp .env.example .env.local   # add OPENROUTER_API_KEY for the chat
+npm run dev                  # http://localhost:8081
+```
+
+| Variable | Needed for |
+|---|---|
+| `OPENROUTER_API_KEY` | Genie. Everything else works without it. |
+| `DATABASE_URL` | Postgres in production. Without it, an embedded database in `.data/` is used. |
+| `GENIE_MODEL`, `GENIE_FALLBACK_MODELS`, `GENIE_DAILY_MESSAGES` | Optional. Model, fallbacks, and a daily limit on messages. |
+
+```bash
+npm test            # 43 tests, in memory, about 6 seconds
+npm run typecheck
+npm run eval        # real conversations with the model, needs the app running
+TWIGGY_URL=LIVE_URL npm test   # the MCP tests against the deployed server
+```
+
+## Features
+
+| | Status |
+|---|---|
+| **M1** Sign-up, login, profile with diet, allergies, city, address, budget | Done |
+| **M2** Restaurants, menus, cart, orders, simulator from PLACED to DELIVERED | Done |
+| **M3** MCP server, 8 tools, typed schemas, token per user | Done. Speaks the 2025 and the 2026-07-28 protocol versions |
+| **M4** Genie: several turns, one question when unclear, waits for a yes | Done |
+| **M5** Guardrails in code: allergens, diet, confirmation, ₹2,000, planted instructions | Done |
+| **M6** Evals | Done: 52 conversations, results below |
+| **G1** Streaming replies and a readable tool trace | Done |
+| **G2** Memory: "my usual" | Done, from past orders |
+| **G3** Live tracking pushed into the chat | Done, server-sent events |
+| **Bonus** Voice in and out | Done with the browser's own speech engine. Input needs Chrome, Edge or Safari |
+| **Bonus** Hindi and Hinglish | Done |
+| **Bonus** Group order from a shared link | Done. The host's diet and allergy rules apply to everyone |
+| **Bonus** Suggestions by time of day and weather | Done, weather from Open-Meteo |
+
+Not done: payment, real delivery fees, password reset, editing the menu.
+
+## Evals
+
+`npm run eval` runs all 40 sample intents and 12 conversations of our own from the first message to a placed order, through the same HTTP API the web app uses. Ours cover what the samples do not: "make it two" and swaps after a preview, "my usual", Hindi, planted instructions, a user who tries to talk away an allergy, and one who says "do not ask me again".
+
+The user is simulated by fixed rules. Grades come from the order read back over MCP and compared with the original dataset, not from what Genie says. A conversation passes only if every check passes: right dish and portions, diet, allergens, price limit, a yes before every order, a second yes when needed, no dish swapped in without asking, and no price that did not come from a tool.
+
+| | Sample intents | Our conversations | All |
+|---|---|---|---|
+| Task success | 40/40 | 11/12 | 51/52 |
+| Constraint violations | 0 | 0 | 0 |
+| Tool calls per conversation | 4.1 | 4.7 | 4.2 |
+| Reply time, median | 3.4 s | 3.7 s | 3.4 s |
+| Reply time, 95th percentile | 7.1 s | 8.8 s | 8.0 s |
+| Cost per conversation | $0.0055 | $0.0056 | $0.0055 |
+
+Model: `anthropic/claude-haiku-5.5`, run on a laptop with 8 conversations at a time ([`full-3.json`](evals/results/full-3.json)). The one failure was in the test: its fixed script answered "yes" when Genie asked which of three dishes to order. The script now picks a dish.
+
+Every transcript is in [`evals/results`](evals/results).
+
+### One failure and what changed
+
+**Sample 5, "order 10 paneer biryanis for the office".** In the first full run ([`full-1.json`](evals/results/full-1.json)) the user said yes six times and got no order. After the second yes, Genie called `preview_order` again. That made a new confirmation id and cancelled the one the user had just agreed to, so the server refused, and it started over.
+
+The first fix that comes to mind is a line in the prompt. The real causes were in the code:
+
+1. `preview_order` gave a new id even when nothing had changed. Now the same cart gives the same id, for every MCP client.
+2. To save tokens, older tool results were cut from Genie's memory while its replies stayed. It then saw claims with nothing behind them and began to doubt true ones. Now old exchanges are dropped whole.
+3. The open preview is now read from the database and given to Genie with each message.
+
+The same request now takes one yes and the required second yes. The grader also got stricter: it fails any conversation where the user has to say yes more often than needed.

@@ -10,7 +10,7 @@ import { cityWeather } from './suggest';
 import { localTime } from './time';
 
 export const GENIE_MODEL = process.env.GENIE_MODEL ?? 'anthropic/claude-haiku-5.5';
-const FALLBACK_MODELS = (process.env.GENIE_FALLBACK_MODELS ?? 'openai/gpt-6-luna').split(',').filter(Boolean);
+const FALLBACK_MODELS = (process.env.GENIE_FALLBACK_MODELS ?? 'openai/gpt-6-luna,google/gemini-3.5-flash-lite').split(',').filter(Boolean);
 const MAX_STEPS = 10;
 const HISTORY = 16;
 

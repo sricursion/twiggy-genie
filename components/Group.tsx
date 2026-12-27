@@ -33,8 +33,8 @@ export function Group({ code }: { code: string }) {
       <p className="brand">Twiggy Genie</p>
       {!view ? <p>{error || 'Loading the shared order.'}</p> : (
         <>
-          <h1>{view.host}’s order{view.restaurant ? ` from ${view.restaurant.name}` : ''}</h1>
-          <p className="hint">Add what you want. {view.host} checks the cart, confirms and pays. Dishes {view.host} cannot have in the order are left out.</p>
+          <h1>{view.host === 'Your friend' ? 'Shared order' : `${view.host}’s order`}{view.restaurant ? ` from ${view.restaurant.name}` : ''}</h1>
+          <p className="hint">Add what you want. {view.host} checks the cart and confirms the order. Dishes that break {view.host === 'Your friend' ? 'your friend' : view.host}’s diet or allergies are left out.</p>
           <label className="field">Your name<input value={name} onChange={(e) => setName(e.target.value)} maxLength={30} autoComplete="given-name" autoFocus /></label>
           {error && <p className="error" role="alert">{error}</p>}
           <section className="card">

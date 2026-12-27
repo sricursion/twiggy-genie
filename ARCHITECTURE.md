@@ -103,4 +103,5 @@ Diet, allergies, cart, usual dishes, local time, weather and any open preview ar
 - **Travel time is an estimate.** Straight-line distance at 25 km/h plus the longest preparation time in the cart.
 - **`/mcp` accepts any origin.** It reads bearer tokens only and never cookies, so another website cannot act as a signed-in user. The web API does the opposite: cookies, same site only.
 - **Unknown allergens.** The data has seven allergen tags. If a user names something else, such as mustard, dishes with that word in the name are blocked and every preview says that the menu data cannot confirm the rest.
+- **Two protocol versions.** `/mcp` answers the 2025 handshake that most clients still use and the stateless 2026-07-28 version. The tests place a full order with each.
 - **One model call loop, no framework of agents.** Every request here is a short chain of searches and cart changes. One model with eight clear tools is faster, cheaper and easier to test.

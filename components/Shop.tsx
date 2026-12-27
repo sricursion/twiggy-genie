@@ -90,7 +90,7 @@ export function Shop({ user: initial, cities }: { user: Profile; cities: string[
         {view === 'browse' && <div className="main"><Browse cart={cart} onCart={setCart} /></div>}
       </main>
       <aside aria-label="Cart and orders">
-        <CartPanel cart={cart} onCart={setCart} onPlaced={refresh} />
+        <CartPanel cart={cart} onCart={setCart} onRefresh={refresh} />
         <OrderPanel orders={orders} onChange={refresh} />
       </aside>
 

@@ -139,7 +139,7 @@ legend, .field { font-weight: 500; font-size: .95rem; padding: 0; }
 summary { cursor: pointer; }
 
 /* Menu */
-.browse { padding: 20px; display: grid; gap: 14px; max-width: 860px; margin: 0 auto; }
+.browse { padding: 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: 860px; margin: 0 auto; }
 .browse > button { justify-self: start; }
 .filters { grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .filters input, .filters button { grid-column: span 2; }
@@ -153,7 +153,7 @@ summary { cursor: pointer; }
 .blocked { padding: 8px 0 0 4px; font-size: .925rem; color: var(--soft); display: grid; gap: 4px; }
 
 /* Shared order */
-.group { max-width: 720px; margin: 0 auto; padding: 24px 20px 48px; display: grid; gap: 14px; }
+.group { max-width: 720px; margin: 0 auto; padding: 24px 20px 48px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 
 dialog { width: min(600px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 22px; color: inherit; }
 dialog::backdrop { background: rgb(27 29 26 / .45); }
@@ -183,6 +183,8 @@ dialog[open] { display: grid; gap: 14px; }
   .log, .browse { padding-inline: 14px; }
   .composer { padding-inline: 14px; }
   .dish { grid-template-columns: auto 1fr auto; }
+  .dish > div { grid-row: span 2; }
+  .dish .price { text-align: right; }
   .dish button { grid-column: 3; }
   .log > :first-child { margin-top: 0; }
 }

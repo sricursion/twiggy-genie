@@ -1,0 +1,95 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { POST as login } from '../app/api/auth/login/route';
+import { POST as signup } from '../app/api/auth/signup/route';
+import { GET as readCart, POST as changeCart } from '../app/api/cart/route';
+import { GET as viewGroup, POST as joinGroup } from '../app/api/group/[code]/route';
+import { POST as startGroup } from '../app/api/group/route';
+import { POST as place } from '../app/api/orders/route';
+import { POST as preview } from '../app/api/orders/preview/route';
+import { PATCH as editProfile } from '../app/api/profile/route';
+import { isLive, sql, startDatabase } from './helpers';
+
+const ORIGIN = 'http://twiggy.test';
+type Handler = (request: Request, context: { params: Promise<any> }) => Promise<Response>;
+
+async function call(handler: Handler, options: { body?: unknown; cookie?: string; origin?: string; params?: object; method?: string } = {}) {
+  const headers = new Headers({ host: 'twiggy.test', origin: options.origin ?? ORIGIN });
+  if (options.cookie) headers.set('cookie', options.cookie);
+  const method = options.method ?? (options.body === undefined ? 'GET' : 'POST');
+  const response = await handler(
+    new Request(`${ORIGIN}/api`, { method, headers, body: options.body === undefined ? undefined : JSON.stringify(options.body) }),
+    { params: Promise.resolve(options.params ?? {}) });
+  return { status: response.status, cookie: response.headers.get('set-cookie')?.split(';')[0], setCookie: response.headers.get('set-cookie'), data: await response.json() };
+}
+
+let people = 0;
+async function member(profile: object = {}) {
+  const email = `person${++people}@example.com`;
+  const made = await call(signup, { body: { name: 'Asha', email, password: 'long enough', diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 1500, ...profile } });
+  return { email, cookie: made.cookie!, made };
+}
+const dish = async (where: string) => (await sql(
+  `select d.id, d.restaurant_id, d.price from dishes d join restaurants r on r.id = d.restaurant_id
+   where r.is_open and r.city = 'Bengaluru' and ${where} order by d.id limit 1`))[0];
+
+describe.skipIf(isLive)('web API', () => {
+  beforeAll(startDatabase);
+
+  it('signs up, logs in, and never returns or stores a plain password', async () => {
+    const { email, made } = await member();
+    expect(made.status).toBe(201);
+    expect(made.setCookie).toMatch(/HttpOnly; SameSite=Lax/);
+    expect(JSON.stringify(made.data)).not.toMatch(/password|long enough/);
+    const [row] = await sql('select password_hash from users where email = $1', [email]);
+    expect(row.password_hash).not.toContain('long enough');
+    expect((await call(login, { body: { email: email.toUpperCase(), password: 'long enough' } })).status).toBe(200);
+    expect((await call(login, { body: { email, password: 'wrong one' } })).status).toBe(401);
+    expect((await call(login, { body: { email: 'nobody@example.com', password: 'wrong one' } })).status).toBe(401);
+  });
+
+  it('needs a session, and refuses changes sent from another website', async () => {
+    expect((await call(readCart)).status).toBe(401);
+    const { cookie } = await member();
+    const stolen = await call(changeCart, { cookie, origin: 'https://evil.example', body: { dish_id: 'D0001' } });
+    expect(stolen.data.error.code).toBe('WRONG_ORIGIN');
+  });
+
+  it('applies the same rules as MCP: blocked dish, preview, then one order', async () => {
+    const { cookie } = await member();
+    const peanut = await dish(`'peanut' = any(d.allergens) and d.veg_type = 'veg'`);
+    expect((await call(changeCart, { cookie, body: { dish_id: peanut.id } })).data.error.code).toBe('ALLERGEN_BLOCKED');
+    const fine = await dish(`not 'peanut' = any(d.allergens) and d.veg_type = 'veg'`);
+    await call(changeCart, { cookie, body: { dish_id: fine.id } });
+    expect((await call(place, { cookie, body: { confirmation_id: 'cnf_made_up' } })).data.error.code).toBe('CONFIRMATION_NOT_FOUND');
+    const { data: quote } = await call(preview, { cookie, body: {} });
+    const other = await member();
+    expect((await call(place, { cookie: other.cookie, body: { confirmation_id: quote.confirmation_id } })).data.error.code).toBe('CONFIRMATION_NOT_FOUND');
+    expect((await call(place, { cookie, body: { confirmation_id: quote.confirmation_id } })).data.status).toBe('PLACED');
+  });
+
+  it('kills an open preview when an allergy is added', async () => {
+    const { cookie } = await member({ allergens: [] });
+    const peanut = await dish(`'peanut' = any(d.allergens) and d.veg_type = 'veg'`);
+    await call(changeCart, { cookie, body: { dish_id: peanut.id } });
+    const { data: quote } = await call(preview, { cookie, body: {} });
+    await call(editProfile, { cookie, method: 'PATCH', body: { allergens: ['peanut'] } });
+    expect((await call(place, { cookie, body: { confirmation_id: quote.confirmation_id } })).data.error.code).toBe('PROFILE_CHANGED');
+    expect((await call(preview, { cookie, body: {} })).data.error.code).toBe('ALLERGEN_BLOCKED');
+  });
+
+  it('lets friends add to a shared cart, under the host\'s rules and without seeing private data', async () => {
+    const { cookie } = await member();
+    const fine = await dish(`not 'peanut' = any(d.allergens) and d.veg_type = 'veg'`);
+    await call(changeCart, { cookie, body: { dish_id: fine.id } });
+    const { data: { url } } = await call(startGroup, { cookie, body: {} });
+    const params = { code: url.split('/').at(-1) };
+    const seen = await call(viewGroup, { params });
+    expect(JSON.stringify(seen.data)).not.toMatch(/budget|address|City centre|email|allergy/);
+    expect(seen.data.dishes.every((d: any) => !d.allergens.includes('peanut') && d.veg_type === 'veg')).toBe(true);
+    const joined = await call(joinGroup, { params, body: { name: 'Priya', dish_id: seen.data.dishes.at(-1).dish_id } });
+    expect(joined.data.items.some((i: any) => i.added_by === 'Priya')).toBe(true);
+    const [bad] = await sql(`select id from dishes where restaurant_id = $1 and ('peanut' = any(allergens) or veg_type <> 'veg') limit 1`, [fine.restaurant_id]);
+    if (bad) expect((await call(joinGroup, { params, body: { name: 'Priya', dish_id: bad.id } })).status).toBeGreaterThanOrEqual(400);
+    expect((await call(viewGroup, { params: { code: 'NOPE' } })).status).toBe(404);
+  });
+});

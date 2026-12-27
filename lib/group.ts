@@ -7,6 +7,7 @@ import type { Profile } from './policy';
 import { shortCode } from './secrets';
 
 const HOURS = 3;
+const hostName = (host: Profile) => (host.kind === 'member' ? host.name : 'Your friend');
 
 export async function createGroup(host: Profile): Promise<string> {
   const code = shortCode(10);
@@ -30,7 +31,7 @@ export async function viewGroup(code: string) {
   const cart = await viewCart(host);
   const menu = cart.restaurant ? await getMenu(host, cart.restaurant.restaurant_id) : null;
   return {
-    host: host.name,
+    host: hostName(host),
     restaurant: menu && { name: menu.restaurant.name, cuisine: menu.restaurant.cuisine, is_open: menu.restaurant.is_open },
     dishes: menu?.dishes.map(({ over_budget, ...dish }) => dish) ?? [],
     items: cart.items.map((i) => ({ dish_id: i.dish_id, name: i.name, quantity: i.quantity, line_total: i.line_total, added_by: i.added_by })),
@@ -43,7 +44,7 @@ export async function addToGroup(code: string, name: string, dishId: string) {
   const host = await hostOf(code);
   const cart = await viewCart(host);
   if (!cart.restaurant) {
-    throw new ToolError('NO_RESTAURANT', `${host.name} has not picked a restaurant yet.`, 'Try again in a moment.');
+    throw new ToolError('NO_RESTAURANT', `${hostName(host)} has not picked a restaurant yet.`, 'Try again in a moment.');
   }
   await changeCart(host, { dish_id: dishId, restaurant_id: cart.restaurant.restaurant_id, added_by: name });
   return viewGroup(code);

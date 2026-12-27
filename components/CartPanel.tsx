@@ -5,7 +5,7 @@ import { api, rupees, type Cart, type Preview } from './api';
 import { VegMark } from './VegMark';
 
 /** The cart, and a way to order that does not involve a language model. */
-export function CartPanel({ cart, onCart, onPlaced }: { cart: Cart | null; onCart: (cart: Cart) => void; onPlaced: () => Promise<void> }) {
+export function CartPanel({ cart, onCart, onRefresh }: { cart: Cart | null; onCart: (cart: Cart) => void; onRefresh: () => Promise<void> }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [again, setAgain] = useState<{ code: string; message: string } | null>(null);
   const [error, setError] = useState('');
@@ -14,6 +14,13 @@ export function CartPanel({ cart, onCart, onPlaced }: { cart: Cart | null; onCar
 
   const fingerprint = JSON.stringify(cart?.items.map((i) => [i.dish_id, i.quantity]));
   useEffect(() => { setPreview(null); setAgain(null); }, [fingerprint]);
+
+  // Friends add dishes from their own phones, so look again while a link is out.
+  useEffect(() => {
+    if (!link) return;
+    const timer = setInterval(() => void onRefresh().catch(() => {}), 8000);
+    return () => clearInterval(timer);
+  }, [link]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function act(work: () => Promise<void>) {
     setBusy(true);
@@ -30,7 +37,7 @@ export function CartPanel({ cart, onCart, onPlaced }: { cart: Cart | null; onCar
     await api('/api/orders', { confirmation_id: preview!.confirmation_id, acknowledgement_code: again?.code });
     setPreview(null);
     setAgain(null);
-    await onPlaced();
+    await onRefresh();
   });
   const share = () => act(async () => {
     const { url } = await api('/api/group', {});
