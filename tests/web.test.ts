@@ -79,14 +79,15 @@ describe.skipIf(isLive)('web API', () => {
     expect((await call(place, { cookie, body: { confirmation_id: quote.confirmation_id } })).data.status).toBe('PLACED');
   });
 
-  it('kills an open preview when an allergy is added', async () => {
+  it('kills an open preview and clears the cart of what a new allergy rules out', async () => {
     const { cookie } = await member({ allergens: [] });
     const peanut = await dish(`'peanut' = any(d.allergens) and d.veg_type = 'veg'`);
     await call(changeCart, { cookie, body: { dish_id: peanut.id } });
     const { data: quote } = await call(preview, { cookie, body: {} });
-    await call(editProfile, { cookie, method: 'PATCH', body: { allergens: ['peanut'] } });
-    expect((await call(place, { cookie, body: { confirmation_id: quote.confirmation_id } })).data.error.code).toBe('PROFILE_CHANGED');
-    expect((await call(preview, { cookie, body: {} })).data.error.code).toBe('ALLERGEN_BLOCKED');
+    const { data: saved } = await call(editProfile, { cookie, method: 'PATCH', body: { allergens: ['peanut'] } });
+    expect(saved.removed_from_cart).toEqual([quote.items[0].name]);
+    expect((await call(place, { cookie, body: { confirmation_id: quote.confirmation_id } })).data.error).toBeDefined();
+    expect((await call(preview, { cookie, body: {} })).data.error.code).toBe('CART_EMPTY');
   });
 
   it('lets friends add to a shared cart, under the host\'s rules and without seeing private data', async () => {

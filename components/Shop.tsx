@@ -19,6 +19,7 @@ export function Shop({ user: initial, cities }: { user: Profile; cities: string[
   const [cart, setCart] = useState<Cart | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [saveError, setSaveError] = useState('');
+  const [removed, setRemoved] = useState<string[]>([]);
   const profileDialog = useRef<HTMLDialogElement>(null);
   const connectDialog = useRef<HTMLDialogElement>(null);
 
@@ -55,8 +56,9 @@ export function Shop({ user: initial, cities }: { user: Profile; cities: string[
   async function saveProfile(form: HTMLFormElement) {
     setSaveError('');
     try {
-      const { user: saved } = await api('/api/profile', readProfile(form), 'PATCH');
+      const { user: saved, removed_from_cart } = await api('/api/profile', readProfile(form), 'PATCH');
       setUser(saved);
+      setRemoved(removed_from_cart);
       profileDialog.current?.close();
       await refresh();
     } catch (e) {
@@ -90,9 +92,10 @@ export function Shop({ user: initial, cities }: { user: Profile; cities: string[
         <div className="main" hidden={view === 'browse'}>
           <Chat user={user} orders={orders} cart={cart} onChange={refresh} />
         </div>
-        {view === 'browse' && <div className="main"><Browse cart={cart} onCart={setCart} /></div>}
+        {view === 'browse' && <div className="main"><Browse key={user.profile_version} cart={cart} onCart={setCart} /></div>}
       </main>
       <aside aria-label="Cart and orders">
+        {removed.length > 0 && <p className="notice" role="status">Taken out of your cart, because your profile rules it out: {removed.join(', ')}.</p>}
         <CartPanel cart={cart} onCart={setCart} onRefresh={refresh} />
         <OrderPanel orders={orders} onChange={refresh} />
       </aside>

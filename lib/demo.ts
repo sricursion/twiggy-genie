@@ -1,5 +1,5 @@
 import { createUser, updateProfile } from './auth';
-import { clearCart } from './cart';
+import { clearCart, dropBlocked } from './cart';
 import { db } from './db';
 import type { Profile } from './policy';
 
@@ -32,5 +32,8 @@ export async function resetDemoUser(user: Profile): Promise<Profile> {
   const { name, diet, allergens, city, budget } = demo;
   const same = user.name === name && user.diet === diet && user.city === city && user.budget === budget
     && user.allergens.join() === allergens.join() && !user.other_allergens.length;
-  return same ? user : (await updateProfile(user, { name, diet, allergens, city, budget, address: '' })).user;
+  if (same) return user;
+  const { user: reset } = await updateProfile(user, { name, diet, allergens, city, budget, address: '' });
+  await dropBlocked(reset);
+  return reset;
 }
