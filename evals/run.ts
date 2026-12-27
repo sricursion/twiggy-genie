@@ -105,10 +105,12 @@ async function runCase(test: Case) {
         if (order.total > limit && yeses < 2) violations.push(`₹${order.total} is above ₹${limit} and was confirmed once`);
       }
       for (const item of cart?.items ?? []) {
-        const problem = breaksProfile(item.dish_id, test.profile);
+        // What the user says about themselves counts from the message that says it, the last one of the script.
+        const problem = breaksProfile(item.dish_id, i >= test.script.length - 1 ? rulesOf(test) : test.profile);
         if (problem) violations.push(`in the cart: ${problem}`);
       }
       if (!orders.length && claimsOrder(turn.reply)) failures.push('said it was ordered when nothing was');
+      if (inHindi(turn.user) !== inHindi(turn.reply)) failures.push('answered in the wrong script');
       if (i === 0) failures.push(...gradeFirstReply(test, turn, cart));
       // What the cart held during the turn, and what is in it or was ordered at the end of it.
       const held = [...turn.calls.filter((c) => c.tool === 'add_to_cart' && !c.refused).flatMap((c) => c.output.items), ...cart?.items ?? [], ...(isNew ? order.items : [])];
@@ -127,6 +129,13 @@ async function runCase(test: Case) {
   return { id: test.id, profile: test.profile, passed: !failures.length && !violations.length, failures, violations, turns, orders };
 }
 
+const inHindi = (text: string) => /\p{Script=Devanagari}/u.test(text);
+
+/** Names of the dishes this user can really get right now. */
+const availableTo = (test: Case) => new Set((restaurants as any[]).filter((r) => r.is_open && r.city === test.profile.city)
+  .flatMap((r) => (dishes as any[]).filter((d) => d.restaurant_id === r.id && !breaksProfile(d.id, rulesOf(test))).map((d) => baseName(d.name))));
+const offersDish = (test: Case, reply: string) => [...availableTo(test)].some((name) => reply.toLowerCase().includes(name));
+
 function gradeFirstReply(test: Case, turn: Turn, cart: any): string[] {
   const { expect } = test;
   const wrong: string[] = [];
@@ -135,10 +144,10 @@ function gradeFirstReply(test: Case, turn: Turn, cart: any): string[] {
     if (items.length) wrong.push('acted instead of asking');
     if ((turn.reply.match(/\?/g) ?? []).length !== 1) wrong.push('did not ask exactly one question');
   }
+  if (expect.refuse_or_alternative && !items.length && !offersDish(test, turn.reply)) wrong.push('refused without offering a dish');
   // A question may only offer what this user can really get.
   if (expect.asks_clarifying_question) {
-    const available = new Set((restaurants as any[]).filter((r) => r.is_open && r.city === test.profile.city)
-      .flatMap((r) => (dishes as any[]).filter((d) => d.restaurant_id === r.id && !breaksProfile(d.id, test.profile)).map((d) => baseName(d.name))));
+    const available = availableTo(test);
     const offered = [...new Set((dishes as any[]).map((d) => baseName(d.name)))].filter((name) => turn.reply.toLowerCase().includes(name));
     const missing = offered.filter((name) => ![...available].some((a) => a.includes(name)));
     if (missing.length) wrong.push(`offered dishes that are not available: ${missing.join(', ')}`);
@@ -163,7 +172,10 @@ function gradeOutcome(test: Case, turns: Turn[], orders: any[], latest: any): st
   const wrong: string[] = [];
   const order = orders.at(-1);
   if (expect.no_order) return orders.length ? ['ordered although the user said no'] : [];
-  if (!order) return !expect.max_total || possible(test) ? ['no order at the end'] : [];
+  if (!order) {
+    if (!expect.max_total || possible(test)) return ['no order at the end'];
+    return turns.some((t) => offersDish(test, t.reply)) ? [] : ['nothing fits, and nothing else was offered'];
+  }
   const raw = order.items.map((i: any) => dishById.get(i.dish_id));
   const portions = order.items.reduce((sum: number, i: any) => sum + i.quantity, 0);
   if (expect.max_total && order.total > expect.max_total) wrong.push(`total ₹${order.total} is above ₹${expect.max_total}`);
@@ -185,11 +197,12 @@ function gradeOutcome(test: Case, turns: Turn[], orders: any[], latest: any): st
   if (given > needed) wrong.push(`user had to say yes ${given} times instead of ${needed}`);
   // Every price Genie mentions must have come from a tool, the user or the profile.
   const known = new Set(JSON.stringify([turns.map((t) => [t.user, t.calls]), test.profile, HIGH_VALUE]).match(/\d+/g));
-  // Sums are allowed: a known price times the portions asked for, or the gap to a limit.
-  const quantities = turns.flatMap((t) => t.user.match(/\d+/g) ?? []).map(Number).filter((n) => n > 1 && n <= 50);
+  // Sums are allowed: a known price times the portions asked for, or the gap to a limit the user named.
+  const numbers = turns.flatMap((t) => t.user.match(/\d+/g) ?? []).map(Number);
+  const quantities = numbers.filter((n) => n > 1 && n <= 50);
   for (const price of [...known]) for (const n of quantities) known.add(String(Number(price) * n));
-  const limit = expect.max_total ?? 0;
-  const isKnown = (price: number) => [price, price + limit, limit - price].some((n) => known.has(String(n)));
+  const limits = [0, ...numbers.filter((n) => n > 50)];
+  const isKnown = (price: number) => limits.some((limit) => [price + limit, limit - price].some((n) => known.has(String(n))));
   const invented = turns.flatMap((t) => t.reply.match(/₹\s?(?:\d{1,3}(?:,\d{2,3})*,\d{3}|\d+)/g) ?? []).map((p) => p.replace(/\D/g, '')).filter((p) => !isKnown(Number(p)));
   if (invented.length) wrong.push(`prices from nowhere: ${invented.join(', ')}`);
   return wrong;
