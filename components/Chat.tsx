@@ -1,0 +1,171 @@
+'use client';
+
+import { useChat } from '@ai-sdk/react';
+import { DefaultChatTransport, type DynamicToolUIPart, type UIMessage } from 'ai';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReplyStats } from '@/app/api/chat/route';
+import type { Profile } from '@/lib/policy';
+import { api, clock, rupees, STATUS_TEXT, type Order, type Preview } from './api';
+import { Timeline } from './OrderPanel';
+import { Trace } from './Trace';
+import { useVoice } from './voice';
+
+type Message = UIMessage<ReplyStats>;
+interface Ideas { meal: string; weather: string | null; ideas: { text: string; why: string }[] }
+
+const isTool = (part: Message['parts'][number]): part is DynamicToolUIPart => part.type === 'dynamic-tool';
+const textOf = (message: Message) => message.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim();
+
+/** The result of the last successful call of one tool in a message. */
+function lastResult(message: Message, tool: string): any {
+  const part = message.parts.filter(isTool).findLast((p) => p.toolName === tool && p.state === 'output-available' && !(p.output as any)?.isError);
+  return part?.state === 'output-available' ? (part.output as any).structuredContent : null;
+}
+
+function Text({ text }: { text: string }) {
+  return <p className="text">{text.split(/\*\*(.+?)\*\*/g).map((piece, i) => (i % 2 ? <strong key={i}>{piece}</strong> : piece))}</p>;
+}
+
+function PreviewCard({ preview, live, onYes, onChange }: { preview: Preview; live: boolean; onYes: () => void; onChange: () => void }) {
+  return (
+    <div className="card preview">
+      <h3>{preview.restaurant?.name}</h3>
+      <ul className="history">{preview.items.map((i) => <li key={i.dish_id}>{i.quantity} × {i.name} <span className="price">{rupees(i.line_total)}</span></li>)}</ul>
+      <dl className="totals">
+        <div><dt>Total</dt><dd>{rupees(preview.total)}</dd></div>
+        {preview.eta_minutes !== null && <div><dt>Arrives in</dt><dd>about {preview.eta_minutes} min</dd></div>}
+        <div><dt>To</dt><dd>{preview.delivery_address}</dd></div>
+      </dl>
+      {preview.second_yes_reasons.map((r) => <p key={r} className="notice">{r[0].toUpperCase() + r.slice(1)}. You will be asked twice.</p>)}
+      {live && (
+        <div className="actions">
+          <button className="primary" onClick={onYes}>Yes, place it</button>
+          <button onClick={onChange}>Change something</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Chat({ user, orders, onChange }: { user: Profile; orders: Order[]; onChange: () => Promise<void> }) {
+  const transport = useMemo(() => new DefaultChatTransport<Message>({
+    api: '/api/chat',
+    prepareSendMessagesRequest: ({ messages }) => ({ body: { text: textOf(messages.at(-1)!) } }),
+  }), []);
+  const [input, setInput] = useState('');
+  const [ideas, setIdeas] = useState<Ideas | null>(null);
+  const [language, setLanguage] = useState('en-IN');
+  const [aloud, setAloud] = useState(false);
+  const [updates, setUpdates] = useState<{ after: string; text: string; at: string }[]>([]);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const aloudNow = useRef(aloud);
+  aloudNow.current = aloud;
+
+  const { messages, setMessages, sendMessage, status, error, stop } = useChat<Message>({
+    transport,
+    onFinish: ({ message }) => { void onChange(); if (aloudNow.current) voice.speak(textOf(message)); },
+  });
+  const busy = status === 'submitted' || status === 'streaming';
+  const send = (text: string) => { if (text.trim() && !busy) { void sendMessage({ text: text.trim() }); setInput(''); } };
+  const voice = useVoice((text) => { setAloud(true); send(text); });
+
+  useEffect(() => { void api<{ messages: Message[] }>('/api/chat').then((r) => setMessages(r.messages)).catch(() => {}); }, [setMessages]);
+  useEffect(() => { void api<Ideas>('/api/suggestions').then(setIdeas).catch(() => {}); }, [user.profile_version]);
+
+  // Keep the cart beside the chat in step while Genie is still working.
+  const finishedTools = messages.at(-1)?.parts.filter((p) => isTool(p) && p.state === 'output-available').length ?? 0;
+  useEffect(() => { if (busy && finishedTools) void onChange(); }, [finishedTools]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Order updates arrive by server push and are written into the conversation.
+  const known = useRef<Record<string, string>>({});
+  useEffect(() => {
+    for (const order of orders) {
+      const before = known.current[order.order_id];
+      if (before && before !== order.status) {
+        const text = `${order.restaurant}: ${STATUS_TEXT[order.status].toLowerCase()}.`;
+        setUpdates((list) => [...list, { after: messages.at(-1)?.id ?? '', text, at: order.timeline.at(-1)!.at }]);
+        if (aloudNow.current && !busy) voice.speak(text);
+      }
+      known.current[order.order_id] = order.status;
+    }
+  }, [orders]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [messages, updates, status]);
+  useEffect(() => {
+    const focus = (event: KeyboardEvent) => {
+      if (event.key === '/' && !/INPUT|TEXTAREA|SELECT/.test((event.target as HTMLElement).tagName)) { event.preventDefault(); box.current?.focus(); }
+    };
+    window.addEventListener('keydown', focus);
+    return () => window.removeEventListener('keydown', focus);
+  }, []);
+
+  const lines = (after: string) => updates.filter((u) => u.after === after).map((u, i) => (
+    <p key={i} className="update"><time dateTime={u.at}>{clock(u.at)}</time> {u.text}</p>
+  ));
+
+  return (
+    <section className="chat">
+      <div className="log" aria-live="polite">
+        {!messages.length && (
+          <div className="start">
+            <h1>What would you like to eat{user.kind === 'guest' ? '' : `, ${user.name}`}?</h1>
+            <p className="hint">Genie already knows your diet, allergies and budget. English, Hindi and Hinglish all work.</p>
+            {ideas && ideas.ideas.length > 0 && (
+              <ul className="ideas">{ideas.ideas.map((idea) => (
+                <li key={idea.text}><button onClick={() => send(idea.text)}><strong>{idea.text}</strong> <small>{idea.why}</small></button></li>
+              ))}</ul>
+            )}
+          </div>
+        )}
+        {lines('')}
+        {messages.map((message, index) => {
+          const last = index === messages.length - 1;
+          const preview: Preview | null = message.role === 'assistant' ? lastResult(message, 'preview_order') : null;
+          const placed: Order | null = message.role === 'assistant' ? lastResult(message, 'place_order') : null;
+          const order = placed && (orders.find((o) => o.order_id === placed.order_id) ?? placed);
+          const tools = message.parts.filter(isTool);
+          const stats = message.metadata;
+          return (
+            <Fragment key={message.id}>
+              <article className={message.role}>
+                {tools.length > 0 && <Trace parts={tools} />}
+                {textOf(message) && <Text text={textOf(message)} />}
+                {preview && !placed && (!busy || !last) && (
+                  <PreviewCard preview={preview} live={last && !busy} onYes={() => send('Yes, place the order')} onChange={() => box.current?.focus()} />
+                )}
+                {order && <div className="card preview"><h3>{order.restaurant}, {rupees(order.total)}</h3><Timeline order={order} /></div>}
+                {stats && <p className="stats">{(stats.ms / 1000).toFixed(1)} s · {tools.length} tool {tools.length === 1 ? 'call' : 'calls'} · {stats.model} · ${stats.cost_usd.toFixed(4)}</p>}
+              </article>
+              {lines(message.id)}
+            </Fragment>
+          );
+        })}
+        {status === 'submitted' && <p className="hint">Genie is thinking.</p>}
+        {error && <p className="error" role="alert">{error.message.startsWith('{') ? JSON.parse(error.message).error?.message : error.message}</p>}
+        <div ref={end} />
+      </div>
+
+      <form className="composer" onSubmit={(e) => { e.preventDefault(); send(input); }}>
+        <textarea ref={box} value={voice.listening ? voice.heard : input} rows={1} maxLength={2000} autoFocus
+          placeholder={voice.listening ? 'Listening' : 'Something spicy under ₹300 in 30 minutes'} aria-label="Message Genie"
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(input); } }} />
+        {busy ? <button type="button" onClick={() => void stop()}>Stop</button> : <button className="primary" disabled={!input.trim()}>Send</button>}
+        <div className="tools">
+          {voice.supported && (
+            <>
+              <button type="button" aria-pressed={voice.listening} disabled={busy} onClick={() => voice.listen(language)}>{voice.listening ? 'Stop listening' : 'Speak'}</button>
+              <select aria-label="Voice language" value={language} onChange={(e) => setLanguage(e.target.value)}>
+                <option value="en-IN">English, Hinglish</option><option value="hi-IN">हिन्दी</option>
+              </select>
+            </>
+          )}
+          <label className="choice"><input type="checkbox" checked={aloud} onChange={(e) => { setAloud(e.target.checked); window.speechSynthesis?.cancel(); }} /> Read replies aloud</label>
+          {messages.length > 0 && !busy && <button type="button" className="link" onClick={async () => { await api('/api/chat', undefined, 'DELETE'); setMessages([]); setUpdates([]); }}>Clear chat</button>}
+          {voice.problem && <span className="error" role="alert">{voice.problem}</span>}
+        </div>
+      </form>
+    </section>
+  );
+}

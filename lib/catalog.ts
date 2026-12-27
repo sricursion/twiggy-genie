@@ -47,7 +47,8 @@ interface Entry {
   travel: number | null;
   eta: number | null;
   blocks: Block[];
-  words: Set<string>;
+  dishWords: Set<string>;
+  foodWords: Set<string>;
 }
 
 export function dishView(entry: Pick<Entry, 'dish' | 'eta'>, user: Profile) {
@@ -111,6 +112,25 @@ function tally(entries: Entry[]) {
   return counts;
 }
 
+/**
+ * Best reading of the words first: a dish name, then dish plus cuisine, then a
+ * restaurant name. "Biryani Express" may well sell only desserts, so one word
+ * of a restaurant's name is never taken to describe its food.
+ */
+function matchText(entries: Entry[], terms: string[]): Entry[] {
+  if (!terms.length) return entries;
+  const named = entries.filter((e) => terms.every((t) => e.dishWords.has(t)));
+  if (named.length) return named;
+  const food = entries.filter((e) => terms.every((t) => e.foodWords.has(t)));
+  if (food.length) return food;
+  return entries.filter((e) => {
+    const rest = terms.filter((t) => !e.foodWords.has(t));
+    const name = words(e.restaurant.name);
+    const brand = name.filter((w) => !/^\d+$/.test(w));
+    return rest.every((t) => name.includes(t)) && brand.every((w) => terms.includes(w));
+  });
+}
+
 export async function searchRestaurants(user: Profile, filters: SearchFilters) {
   const database = await db();
   const city = filters.city ? await resolveCity(filters.city) : { name: user.city };
@@ -137,13 +157,15 @@ export async function searchRestaurants(user: Profile, filters: SearchFilters) {
       dish, restaurant, ...trip,
       eta: etaMinutes(dish.prep_minutes, trip.travel),
       blocks: checkDish(dish, user),
-      words: new Set(words(`${dish.name} ${restaurant.cuisine} ${restaurant.name}`)),
+      dishWords: new Set(words(dish.name)),
+      foodWords: new Set(words(`${dish.name} ${restaurant.cuisine}`)),
     };
   });
 
   // Words are checked against everything Twiggy sells anywhere, so that a dish
   // that exists in another city is not mistaken for a typo.
-  const asked = [...new Set(words(`${filters.query ?? ''} ${filters.cuisine ?? ''}`))];
+  const cuisine = restaurants.map((r) => r.cuisine).find((name) => words(name).join() === words(filters.cuisine ?? '').join());
+  const asked = [...new Set(words(`${filters.query ?? ''} ${cuisine ? '' : filters.cuisine ?? ''}`))];
   const corrected: Record<string, string> = {};
   const unknown: string[] = [];
   let terms: string[] = [];
@@ -166,6 +188,7 @@ export async function searchRestaurants(user: Profile, filters: SearchFilters) {
   const add = (name: keyof SearchFilters, ok: (e: Entry) => boolean) => {
     if (filters[name] !== undefined && filters[name] !== false) tests.push({ name, ok });
   };
+  if (cuisine) tests.push({ name: 'cuisine', ok: (e) => e.restaurant.cuisine === cuisine });
   add('veg_only', (e) => e.dish.veg_type === 'veg');
   add('min_spice', (e) => e.dish.spice_level >= filters.min_spice!);
   add('max_spice', (e) => e.dish.spice_level <= filters.max_spice!);
@@ -173,9 +196,8 @@ export async function searchRestaurants(user: Profile, filters: SearchFilters) {
   add('min_rating', (e) => e.restaurant.rating >= filters.min_rating!);
   add('max_eta_minutes', (e) => e.eta !== null && e.eta <= filters.max_eta_minutes!);
 
-  const matchesText = (e: Entry) => terms.every((t) => e.words.has(t));
   const open = all.filter((e) => e.restaurant.is_open);
-  const textMatches = asked.length && !terms.length ? [] : open.filter(matchesText);
+  const textMatches = asked.length && !terms.length ? [] : matchText(open, terms);
   const filtered = textMatches.filter((e) => tests.every((t) => t.ok(e)));
   const allowed = filtered.filter((e) => !e.blocks.length);
   const blocked = filtered.filter((e) => e.blocks.length);
@@ -209,7 +231,7 @@ export async function searchRestaurants(user: Profile, filters: SearchFilters) {
       return others.length ? { drop: t.name, matches: others.length, best: dishView(others.sort(compare[sort])[0], user) } : null;
     }).filter(Boolean);
   }
-  const score = (e: Entry) => terms.filter((t) => e.words.has(t)).length;
+  const score = (e: Entry) => terms.filter((t) => e.foodWords.has(t)).length;
   const passing = safe.filter((e) => tests.every((t) => t.ok(e)));
   const cuisines = new Set(blocked.map((e) => e.restaurant.cuisine));
   const best = Math.max(0, ...passing.map(score));

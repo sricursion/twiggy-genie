@@ -380,6 +380,16 @@ describe('search', () => {
     expect(chinese.hidden_for_your_safety.examples[0]).toContain('soy');
   });
 
+  it('does not take a restaurant name for a description of its food', async () => {
+    // Delhi has a restaurant called "Biryani ..." but no biryani on any menu.
+    const s = await connect({ diet: 'nonveg', allergens: [], city: 'Delhi' });
+    expect((await s.call('search_restaurants', { query: 'chicken biryani' })).restaurants).toEqual([]);
+    const byName = await s.call('search_restaurants', { query: 'Royal Point 3' });
+    expect(byName.restaurants.map((r: any) => r.restaurant_id)).toEqual(['R003']);
+    const both = await s.call('search_restaurants', { query: 'schezwan rice royal point' });
+    expect(both.restaurants[0].dishes.every((d: any) => d.name.startsWith('Schezwan'))).toBe(true);
+  });
+
   it('forgives spelling and names the filter that is in the way', async () => {
     const s = await connect({ diet: 'nonveg', allergens: [], city: 'Mumbai' });
     const typo = await s.call('search_restaurants', { query: 'chiken biriyani' });
