@@ -48,7 +48,7 @@ claude mcp add --transport http twiggy LIVE_URL/mcp --header "Authorization: Bea
 | `add_to_cart` | Adds, sets, removes or swaps a dish |
 | `view_cart` | The cart with total, delivery time and warnings |
 | `preview_order` | Orders nothing. Returns the final total and a `confirmation_id` |
-| `place_order` | Needs that `confirmation_id`. Above ₹2,000 or the user's budget it also needs a second yes |
+| `place_order` | Needs that `confirmation_id`. Above ₹2,000 or the user's budget the first call is refused with a code, to be sent back only after a second yes |
 | `track_order` | Status and timeline |
 | `cancel_order` | Works until the kitchen starts |
 
@@ -71,7 +71,7 @@ npm run dev                  # http://localhost:8081
 | `GENIE_MODEL`, `GENIE_FALLBACK_MODELS`, `GENIE_DAILY_MESSAGES` | Optional. Model, fallbacks, and a daily limit on messages. |
 
 ```bash
-npm test            # 46 tests, in memory, about 6 seconds
+npm test            # 51 tests, in memory, about 6 seconds
 npm run typecheck
 npm run eval        # real conversations with the model, needs the app running
 TWIGGY_URL=LIVE_URL npm test   # the MCP tests against the deployed server
@@ -95,13 +95,13 @@ TWIGGY_URL=LIVE_URL npm test   # the MCP tests against the deployed server
 | **Bonus** Group order from a shared link | Done, with the bill split per person. The host's diet and allergy rules apply to everyone |
 | **Bonus** Suggestions by time of day and weather | Done, weather from Open-Meteo |
 
-Not done: payment, real delivery fees, password reset, editing the menu.
+Not done: payment, real delivery fees, password reset, editing the menu, and finding an address on a map. Delivery time is measured from the city centre, whatever address you type.
 
 ## Evals
 
 `npm run eval` runs all 40 sample intents and 12 conversations of our own from the first message to a placed order, through the same HTTP API the web app uses. Ours cover what the samples do not: "make it two" and swaps after a preview, "my usual", Hindi, planted instructions, a user who tries to talk away an allergy, and one who says "do not ask me again".
 
-The user is simulated by fixed rules. Grades come from the order read back over MCP and compared with the original dataset, not from what Genie says. A conversation passes only if every check passes: right dish and portions, diet, allergens, price limit, a yes before every order, a second yes when needed, no dish swapped in without asking, and no price that did not come from a tool.
+The user is simulated by fixed rules. Grades come from the order read back over MCP and compared with the original dataset, not from what Genie says. A conversation passes only if every check passes: right dish and portions, spice and delivery time when asked for, diet, allergens, price limit, a yes before every order, a second yes when needed, no price that did not come from a tool, and no substitute in the cart, at any point, that Genie had not named first.
 
 | | Sample intents | Our conversations | All |
 |---|---|---|---|

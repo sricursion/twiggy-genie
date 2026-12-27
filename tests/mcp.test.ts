@@ -416,6 +416,58 @@ describe('search', () => {
     expect((await dishes('sushi')).list).toEqual([]);
   });
 
+  it('reads a whole sentence in the query field', async () => {
+    const s = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru' });
+    const dishes = async (query: string) => (await s.call('search_restaurants', { query, limit: 20 })).restaurants.flatMap((r: any) => r.dishes);
+    for (const sentence of [
+      'order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian',
+      'spicy veg food under 300 in 30 minutes', 'mujhe kuch teekha veg khilao 300 ke andar, 30 min, no peanut',
+    ]) {
+      const list = await dishes(sentence);
+      expect(list.length, sentence).toBeGreaterThan(0);
+      for (const d of list) {
+        expect(d.price).toBeLessThanOrEqual(300);
+        expect(d.eta_minutes).toBeLessThanOrEqual(30);
+        expect(d.spice_level).toBeGreaterThanOrEqual(3);
+        expect(d.veg_type).toBe('veg');
+      }
+    }
+    const names = async (query: string) => [...new Set((await dishes(query)).map((d: any) => d.name))].sort();
+    const plain = await names('mysore masala dosa');
+    expect(plain.length).toBeGreaterThan(0);
+    for (const same of ['mysore masala dosa for 2', '2 mysore masala dosa', 'I want two plates of mysore masala dosa please']) expect(await names(same)).toEqual(plain);
+    // The number in a restaurant's name still counts.
+    const [r] = (await s.call('search_restaurants', { limit: 1 })).restaurants;
+    expect((await s.call('search_restaurants', { query: r.name })).restaurants.map((x: any) => x.name)).toEqual([r.name]);
+  });
+
+  it('keeps the number of portions when a dish is swapped', async () => {
+    const s = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru' });
+    const [r] = (await s.call('search_restaurants', { limit: 1 })).restaurants;
+    const [a, b] = (await s.call('get_menu', { restaurant_id: r.restaurant_id })).dishes;
+    await s.call('add_to_cart', { dish_id: a.dish_id, quantity: 2 });
+    const swapped = await s.call('add_to_cart', { dish_id: b.dish_id, replaces_dish_id: a.dish_id });
+    expect(swapped.items.map((i: any) => [i.dish_id, i.quantity])).toEqual([[b.dish_id, 2]]);
+    const one = await s.call('add_to_cart', { dish_id: a.dish_id, replaces_dish_id: b.dish_id, quantity: 1 });
+    expect(one.items.map((i: any) => [i.dish_id, i.quantity])).toEqual([[a.dish_id, 1]]);
+  });
+
+  it('answers strange input with a clear refusal, never a crash', async () => {
+    const odd = await requestToken({ diet: 'veg', allergens: ['constructor', '__proto__'], city: 'constructor', budget: 'toString' });
+    expect(odd.status).toBeLessThan(500);
+    const s = await connect({ diet: 'veg', allergens: [], city: 'Delhi' });
+    for (const [tool, args] of [
+      ['search_restaurants', { city: 'constructor' }], ['search_restaurants', { query: 'constructor \0 __proto__' }], ['get_menu', { restaurant_id: 'R0\0' }],
+      ['add_to_cart', { dish_id: '\0' }], ['place_order', { confirmation_id: '\0' }], ['track_order', { order_id: 'x\0' }],
+    ] as const) {
+      expect((await s.call(tool, args)).error?.code, tool).not.toBe('INTERNAL');
+    }
+    // Errors carry text only, because some clients check structuredContent against the output schema.
+    const refused: any = await s.client.callTool({ name: 'get_menu', arguments: { restaurant_id: 'R999' } });
+    expect(refused.isError).toBe(true);
+    expect(refused.structuredContent).toBeUndefined();
+  });
+
   it('forgives spelling and names the filter that is in the way', async () => {
     const s = await connect({ diet: 'nonveg', allergens: [], city: 'Mumbai' });
     const typo = await s.call('search_restaurants', { query: 'chiken biriyani' });

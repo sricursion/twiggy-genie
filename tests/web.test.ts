@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { POST as guest } from '../app/api/auth/guest/route';
 import { POST as login } from '../app/api/auth/login/route';
 import { POST as signup } from '../app/api/auth/signup/route';
 import { GET as readCart, POST as changeCart } from '../app/api/cart/route';
@@ -121,6 +122,25 @@ describe.skipIf(isLive)('web API', () => {
     await call(changeCart, { cookie, body: { dish_id: id } });
     expect((await call(viewGroup, { params })).data.order.status).toBe('PLACED');
     expect((await call(startGroup, { cookie, body: {} })).data.url).not.toBe(url);
+  });
+
+  it('does not tell a friend why a dish is refused', async () => {
+    const { cookie } = await member();
+    const [bad] = await sql(
+      `select bad.id, good.id as good from dishes bad join dishes good on good.restaurant_id = bad.restaurant_id join restaurants r on r.id = bad.restaurant_id
+       where r.city = 'Bengaluru' and r.is_open and 'peanut' = any(bad.allergens) and good.veg_type = 'veg' and not 'peanut' = any(good.allergens) limit 1`);
+    await call(changeCart, { cookie, body: { dish_id: bad.good } });
+    const { data: { url } } = await call(startGroup, { cookie, body: {} });
+    const refused = await call(joinGroup, { params: { code: url.split('/').at(-1) }, body: { name: 'Priya', dish_id: bad.id } });
+    expect(refused.data.error.code).toBe('NOT_AVAILABLE');
+    expect(JSON.stringify(refused.data)).not.toMatch(/peanut|allerg|diet|veg/i);
+  });
+
+  it('gives a guest no email, password or address of their choosing', async () => {
+    const made = await call(guest, { body: { diet: 'jain', email: 'victim@example.com', password: 'x', name: 'Admin', address: 'Elsewhere' } });
+    expect(made.status).toBe(201);
+    expect(made.data.user).toMatchObject({ kind: 'guest', name: 'Guest', diet: 'jain', address: 'City centre, Bengaluru' });
+    expect(await sql(`select 1 from users where email = 'victim@example.com'`)).toEqual([]);
   });
 
   it('suggests only dishes this user can eat and afford, whatever the weather', async () => {

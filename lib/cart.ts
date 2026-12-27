@@ -124,9 +124,8 @@ export interface CartChange {
 export async function changeCart(user: Profile, change: CartChange) {
   const dishId = change.dish_id.trim().toUpperCase();
   const mode = change.mode ?? 'add';
-  const quantity = change.quantity ?? 1;
-  const removing = mode === 'remove' || (mode === 'set' && quantity === 0);
-  if (!removing && (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY)) {
+  const removing = mode === 'remove' || (mode === 'set' && change.quantity === 0);
+  if (!removing && change.quantity !== undefined && (!Number.isInteger(change.quantity) || change.quantity < 1 || change.quantity > MAX_QUANTITY)) {
     throw new ToolError('BAD_QUANTITY', `Quantity must be a whole number from 1 to ${MAX_QUANTITY}.`,
       'Call add_to_cart again with a valid quantity.', {}, 400);
   }
@@ -169,6 +168,8 @@ export async function changeCart(user: Profile, change: CartChange) {
         throw new ToolError('NOT_IN_CART', `${replaced.slice(0, 20)} is not in the cart, so it cannot be swapped.`,
           'Call view_cart to see what is.', {}, 404);
       }
+      const swapped = replaced ? inCart(replaced) : undefined;
+      const quantity = change.quantity ?? swapped?.quantity ?? 1;
       const staying = existing.filter((row) => row.dish_id !== replaced);
       if (staying.length && locked.restaurant_id !== restaurant.id) {
         if (!change.replace_cart) {
@@ -190,7 +191,7 @@ export async function changeCart(user: Profile, change: CartChange) {
       await q.query(
         `insert into cart_items (user_id, dish_id, quantity, added_by) values ($1, $2, $3, $4::jsonb)
          on conflict (user_id, dish_id) do update set quantity = excluded.quantity, added_by = excluded.added_by`,
-        [user.id, dish.id, next, JSON.stringify(nextShares(line?.added_by ?? [], next, change.added_by, quantity))]);
+        [user.id, dish.id, next, JSON.stringify(nextShares((line ?? swapped)?.added_by ?? [], next, change.added_by, quantity))]);
       await q.query('update carts set restaurant_id = $2 where user_id = $1', [user.id, restaurant.id]);
     }
     await q.query(

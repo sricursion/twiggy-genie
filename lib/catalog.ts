@@ -186,6 +186,7 @@ export async function searchRestaurants(user: Profile, filters: SearchFilters) {
     }
     for (const word of asked) {
       if (vocabulary.has(word)) terms.push(word);
+      else if (/^\d+$/.test(word)) asked = asked.filter((w) => w !== word);
       else {
         const guess = closestWord(word, vocabulary);
         if (guess) terms.push((corrected[word] = guess));
@@ -211,6 +212,8 @@ export async function searchRestaurants(user: Profile, filters: SearchFilters) {
   if (reading.jain_only) tests.push({ name: 'query', ok: (e) => e.dish.jain_friendly });
   if (reading.min_spice && filters.min_spice === undefined) tests.push({ name: 'query', ok: (e) => e.dish.spice_level >= reading.min_spice! });
   if (reading.max_spice && filters.max_spice === undefined) tests.push({ name: 'query', ok: (e) => e.dish.spice_level <= reading.max_spice! });
+  if (reading.max_price && filters.max_price === undefined) tests.push({ name: 'query', ok: (e) => e.dish.price <= reading.max_price! });
+  if (reading.max_eta_minutes && filters.max_eta_minutes === undefined) tests.push({ name: 'query', ok: (e) => e.eta !== null && e.eta <= reading.max_eta_minutes! });
   if (reading.without) tests.push({ name: 'query', ok: (e) => !e.dish.allergens.some((a) => reading.without!.includes(a)) });
 
   const open = all.filter((e) => e.restaurant.is_open);

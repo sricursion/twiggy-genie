@@ -11,18 +11,22 @@ export interface Database extends Queryable {
   close(): Promise<void>;
 }
 
+/** Postgres text cannot hold the NUL character, so it is dropped here once for every query. */
+const storable = (params: unknown[] = []): any[] =>
+  params.map((p) => (typeof p === 'string' ? p.replaceAll('\0', '') : Array.isArray(p) ? storable(p) : p));
+
 function postgres(url: string): Database {
   types.setTypeParser(types.builtins.INT8, Number);
   const pool = new Pool({ connectionString: url, max: 5, idleTimeoutMillis: 10_000 });
   pool.on('error', (error) => console.error('idle database client failed', error.message));
   return {
-    query: async (sql, params) => (await pool.query(sql, params as any[])).rows,
+    query: async (sql, params) => (await pool.query(sql, storable(params))).rows,
     async tx(fn) {
       const client = await pool.connect();
       try {
         await client.query('begin');
         const result = await fn({
-          query: async (sql, params) => (await client.query(sql, params as any[])).rows,
+          query: async (sql, params) => (await client.query(sql, storable(params))).rows,
         });
         await client.query('commit');
         return result;
@@ -40,10 +44,10 @@ function postgres(url: string): Database {
 /** In-process Postgres for local development and tests. */
 export function embedded(lite: PGlite): Database {
   return {
-    query: async (sql, params) => (await lite.query(sql, params as any[])).rows as any[],
+    query: async (sql, params) => (await lite.query(sql, storable(params))).rows as any[],
     tx: (fn) =>
       lite.transaction((t) =>
-        fn({ query: async (sql, params) => (await t.query(sql, params as any[])).rows as any[] }),
+        fn({ query: async (sql, params) => (await t.query(sql, storable(params))).rows as any[] }),
       ) as Promise<any>,
     close: () => lite.close(),
   };

@@ -38,8 +38,8 @@ export function parseAllergens(value: unknown): { allergens: string[]; other_all
     if (!found.length) found = words(term).flatMap(lookup);
     if (found.length) found.forEach((tag) => tags.add(tag));
     else other.add(term.toLowerCase());
-    const extra: Record<string, string[]> = allergenData.also_avoid;
-    extra[whole]?.forEach((w) => other.add(w));
+    const extra = new Map<string, string[]>(Object.entries(allergenData.also_avoid));
+    extra.get(whole)?.forEach((w) => other.add(w));
   }
   return { allergens: [...tags].sort(), other_allergens: [...other].sort() };
 }
@@ -61,7 +61,7 @@ export async function resolveCity(value: unknown): Promise<City> {
   const cities = await servedCities();
   const typed = String(value ?? '').trim().slice(0, 60);
   const plain = typed.toLowerCase().replace(/[^\p{L} ]/gu, '').trim();
-  const name = (cityNames as Record<string, string>)[plain] ?? plain;
+  const name = new Map<string, string>(Object.entries(cityNames)).get(plain) ?? plain;
   const match = cities.find((c) => c.name.toLowerCase() === name.toLowerCase());
   return match ?? { name: typed, lat: null, lng: null, served: false };
 }

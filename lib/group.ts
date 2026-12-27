@@ -75,6 +75,14 @@ export async function addToGroup(code: string, name: string, dishId: string) {
   if (!cart.restaurant) {
     throw new ToolError('NO_RESTAURANT', `${hostName(host)} has not picked a restaurant yet.`, 'Try again in a moment.');
   }
-  await changeCart(host, { dish_id: dishId, restaurant_id: cart.restaurant.restaurant_id, added_by: name });
+  try {
+    await changeCart(host, { dish_id: dishId, restaurant_id: cart.restaurant.restaurant_id, added_by: name });
+  } catch (error) {
+    // The reason would tell a friend what the host cannot eat.
+    if (error instanceof ToolError && error.code.endsWith('_BLOCKED')) {
+      throw new ToolError('NOT_AVAILABLE', 'That dish cannot be added to this order.', 'Pick one from the list.', {}, 422);
+    }
+    throw error;
+  }
   return viewGroup(code);
 }

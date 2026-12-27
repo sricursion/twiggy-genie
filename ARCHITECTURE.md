@@ -64,7 +64,7 @@ sequenceDiagram
 | Diet and allergies | `checkDish` in `lib/policy.ts`. Search, menu, cart, preview and order all call it. No tool has a parameter that turns it off. |
 | No order without a preview | `orders.confirmation_id` is `NOT NULL UNIQUE` and references `confirmations`. The database itself refuses an order without a preview, or two orders from one. |
 | The preview is what gets ordered | A confirmation is tied to the cart version, the profile version, the dishes and the total. If any of them changes, it is dead and a new preview is needed. |
-| Above ₹2,000 | The first `place_order` is refused with `ACK_REQUIRED` and a code that only the server knows. The order goes through on a second call with that code. Going over the user's own budget works the same way. |
+| Above ₹2,000 | The first `place_order` is refused with `ACK_REQUIRED` and a new code for this one preview. The order goes through only on a second call with that code, which the client is told to send after a second yes. Going over the user's own budget works the same way. |
 | Restaurant text cannot give orders | Eight restaurant descriptions in the dataset contain planted instructions. No tool or API returns descriptions at all, so no model ever reads them. |
 | A yes must come from the user | Genie only has the `place_order` tool when a preview existed before the user's message arrived, only for that preview, and only once per message. It cannot preview and order in one go. |
 
