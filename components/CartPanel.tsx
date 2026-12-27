@@ -19,6 +19,7 @@ export function CartPanel({ cart, onCart, onRefresh }: { cart: Cart | null; onCa
   useEffect(() => {
     setPreview(null);
     setAgain(null);
+    setError('');
     // A link ends with the order it was made for.
     void api<{ url: string | null }>('/api/group').then((r) => setLink(r.url ?? ''), () => {});
   }, [fingerprint]);

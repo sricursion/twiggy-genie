@@ -57,12 +57,12 @@ Not done: one-click sign-in for assistants (they connect with a token, and the c
 |---|---|---|---|
 | Task success | 40/40 | 16/16 | 19/20 |
 | Constraint violations | 0 | 0 | 0 |
-| Tool calls per conversation | 4.2 | 5.3 | 4.3 |
-| Reply time, median | 4.1 s | 4.6 s | 4.1 s |
-| Reply time, 95th percentile | 9.2 s | 6.8 s | 8.5 s |
-| Cost per conversation | $0.0031 | $0.0033 | $0.0026 |
+| Tool calls per conversation | 4.1 | 5.1 | 4.3 |
+| Reply time, median | 4.3 s | 5.0 s | 4.1 s |
+| Reply time, 95th percentile | 7.8 s | 6.8 s | 8.5 s |
+| Cost per conversation | $0.0026 | $0.0031 | $0.0026 |
 
-Each conversation runs from the first message to a placed order, through the same HTTP API the web app uses. Model: `z-ai/glm-5.3-flash`, on a laptop with 8 conversations at a time.
+Each conversation runs from the first message to a placed order, through the same HTTP API the web app uses. Model: `z-ai/glm-5.3-flash`, 8 conversations at a time. The first two columns were measured on the live site, the third on a laptop.
 
 - **Sample intents:** all 40 from the provided file.
 - **Our conversations:** 16 for what the samples do not cover, such as "make it two" and swaps after a preview, "my usual", Hindi and Hinglish, planted instructions, an allergy mentioned only in the chat, a user who tries to talk away an allergy, and one who says "do not ask me again".
@@ -71,13 +71,13 @@ Each conversation runs from the first message to a placed order, through the sam
 To repeat it, start the app and run:
 
 ```bash
-npm run eval -- --parallel 8 --only 'sample-*,own-*' --label full     # the first two columns, a few minutes and $0.18
+npm run eval -- --parallel 8 --only 'sample-*,own-*' --label full     # the first two columns, a few minutes and about $0.17
 npm run eval -- --parallel 8 --only 'new-*' --label unseen            # the third
 ```
 
 **How it is graded.** The user is simulated by fixed rules. Grades come from the order read back over MCP and compared with the original dataset, not from what Genie says. A conversation passes only if every check passes: right dish and portions, spice and delivery time when asked for, diet, allergens, price limit, a yes before every order, a second yes when needed, a reply in the user's own script, no price that did not come from a tool, no claim of an order before there is one, a real dish offered when the request is impossible, and no substitute in the cart, at any point, that Genie had not named first.
 
-**Every full run so far.** 49, 49, 51, 50 and 51 of 52, then 53, 55, 55 and 55 of 55, then 56 and 56 of 56. The first run had the only constraint violation: Genie answered a yes by correcting something it had said, and then ordered on the next message, which was not a clear yes. The cause was the second one [below](#one-failure-and-what-changed), a memory with gaps. All runs are in [`evals/results`](evals/results) with full transcripts; the table comes from [`full-11.json`](evals/results/full-11.json) and [`unseen-1.json`](evals/results/unseen-1.json).
+**Every full run so far.** 49, 49, 51, 50 and 51 of 52, then 53, 55, 55 and 55 of 55, then 56, 56 and 56 of 56, the last of them against the live site. The first run had the only constraint violation: Genie answered a yes by correcting something it had said, and then ordered on the next message, which was not a clear yes. The cause was the second one [below](#one-failure-and-what-changed), a memory with gaps. All runs are in [`evals/results`](evals/results) with full transcripts; the table comes from [`live-1.json`](evals/results/live-1.json) and [`unseen-1.json`](evals/results/unseen-1.json).
 
 Reading runs that passed was as useful as the failures. Genie once forgot to search without peanuts and was only lucky with its pick, so that filter is now in code. In Hindi it said "मंगवाया है" (ordered) about a dish that was only in the cart, so the grader now checks for that. That conversation would fail the new check in the runs with 53 and the first 55.
 
