@@ -139,7 +139,10 @@ async function run(user: Profile, tool: string, work: () => Promise<object>) {
 const readOnly = { readOnlyHint: true, openWorldHint: false };
 
 export function buildServer(user: Profile): McpServer {
-  const server = new McpServer({ name: 'twiggy', title: 'Twiggy', version: '1.0.0' }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: 'twiggy', title: 'Twiggy', version: '1.0.0' }, {
+    instructions: INSTRUCTIONS,
+    capabilities: { tools: { listChanged: false } },
+  });
 
   server.registerTool('search_restaurants', {
     title: 'Search restaurants and dishes',
@@ -249,7 +252,9 @@ const gate = requireBearerAuth({
 });
 
 const serverFor = (auth: AuthInfo | undefined) => buildServer(auth!.extra!.user as Profile);
-const modern = createMcpHandler(({ authInfo }) => serverFor(authInfo), { legacy: 'reject' });
+// The tools never change, so there is nothing to subscribe to. An open subscription would
+// only hold a connection until the host cuts it.
+const modern = createMcpHandler(({ authInfo }) => serverFor(authInfo), { legacy: 'reject', maxSubscriptions: 0 });
 
 // Clients that speak the 2025 protocol get a fresh server per request and a
 // plain JSON body, so nothing has to be kept in memory between requests.

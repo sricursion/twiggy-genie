@@ -17,7 +17,9 @@ const storable = (params: unknown[] = []): any[] =>
 
 function postgres(url: string): Database {
   types.setTypeParser(types.builtins.INT8, Number);
-  const pool = new Pool({ connectionString: url, max: 5, idleTimeoutMillis: 10_000 });
+  // The driver treats both the same today but warns that "require" will become weaker.
+  const connectionString = url.replace('sslmode=require', 'sslmode=verify-full');
+  const pool = new Pool({ connectionString, max: 5, idleTimeoutMillis: 10_000 });
   pool.on('error', (error) => console.error('idle database client failed', error.message));
   return {
     query: async (sql, params) => (await pool.query(sql, storable(params))).rows,

@@ -43,6 +43,31 @@ describe('contract', () => {
     expect(body.result.structuredContent.restaurant.restaurant_id).toBe('R001');
   });
 
+  it('offers no subscriptions and does not leave one hanging', async () => {
+    const s = await connect(veg, 'modern');
+    expect(s.client.getServerCapabilities()?.tools?.listChanged).toBe(false);
+    const { token } = await (await requestToken(veg)).json();
+    const response = await send(new Request(`${process.env.TWIGGY_URL ?? 'http://twiggy.test'}/mcp`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`, 'content-type': 'application/json',
+        'mcp-protocol-version': '2026-07-28', 'mcp-method': 'subscriptions/listen',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0', id: 1, method: 'subscriptions/listen',
+        params: {
+          notifications: { toolsListChanged: true },
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' },
+            'io.modelcontextprotocol/clientCapabilities': {},
+          },
+        },
+      }),
+    }));
+    expect(await response.text()).toContain('"error"');
+  });
+
   it('rejects missing, malformed and unknown tokens', async () => {
     for (const authorization of [undefined, 'Bearer nope', `Bearer tg_${'A'.repeat(43)}`]) {
       const response = await send(new Request(`${process.env.TWIGGY_URL ?? 'http://twiggy.test'}/mcp`, {

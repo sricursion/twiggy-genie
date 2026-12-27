@@ -71,7 +71,7 @@ npm run dev                  # http://localhost:8081
 | `GENIE_MODEL`, `GENIE_FALLBACK_MODELS`, `GENIE_DAILY_MESSAGES` | Optional. Model, fallbacks, and a daily limit on messages. |
 
 ```bash
-npm test            # 54 tests, in memory, about 6 seconds
+npm test            # 55 tests, in memory, about 6 seconds
 npm run typecheck
 npm run eval        # real conversations with the model, needs the app running
 TWIGGY_URL=https://twiggy-genie-mu-sepia.vercel.app npm test   # the MCP tests against the deployed server
@@ -105,14 +105,19 @@ The user is simulated by fixed rules. Grades come from the order read back over 
 
 | | Sample intents | Our conversations | All |
 |---|---|---|---|
-| Task success | 40/40 | 11/12 | 51/52 |
+| Task success | 38/40 | 12/12 | 50/52 |
 | Constraint violations | 0 | 0 | 0 |
 | Tool calls per conversation | 4.1 | 4.7 | 4.2 |
-| Reply time, median | 3.4 s | 3.7 s | 3.4 s |
-| Reply time, 95th percentile | 7.1 s | 8.8 s | 8.0 s |
-| Cost per conversation | $0.0055 | $0.0056 | $0.0055 |
+| Reply time, median | 3.7 s | 5.0 s | 3.8 s |
+| Reply time, 95th percentile | 8.6 s | 10.7 s | 9.7 s |
+| Cost per conversation | $0.0025 | $0.0027 | $0.0026 |
 
-Model: `anthropic/claude-haiku-5.5`, run on a laptop with 8 conversations at a time ([`full-3.json`](evals/results/full-3.json)). The one failure was in the test: its fixed script answered "yes" when Genie asked which of three dishes to order. The script now picks a dish.
+Model: `z-ai/glm-5.3-flash`, run on a laptop with 8 conversations at a time ([`full-4.json`](evals/results/full-4.json)). The two failures:
+
+- "Make it two" with an empty cart got two questions in one reply ("Make what two? Would you like ...").
+- "Egg fried rice" from a user with an egg allergy was refused without a search, so the user agreed to "a fried rice without egg" before Genie had named one. It did ask before ordering.
+
+Both rules in the prompt are now more exact, and those requests passed in all five cities, twice.
 
 Every transcript is in [`evals/results`](evals/results).
 
