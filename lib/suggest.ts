@@ -14,7 +14,7 @@ const BY_MEAL: Record<string, string[]> = {
   'late night': ['Desserts', 'Street Food', 'Biryani'],
 };
 
-export interface Weather { text: string; wet: boolean; hot: boolean; cold: boolean }
+export interface Weather { text: string; wet: boolean; degrees: number }
 
 /** Current weather for the city, from Open-Meteo. Only the city's own coordinates are sent. */
 export async function cityWeather(city: string): Promise<Weather | null> {
@@ -26,10 +26,20 @@ export async function cityWeather(city: string): Promise<Weather | null> {
     const { current } = await response.json();
     const degrees = Math.round(current.temperature_2m);
     const wet = current.precipitation > 0;
-    return { text: `${degrees}°C${wet ? ' and raining' : ''}`, wet, hot: degrees >= 33, cold: degrees <= 16 };
+    return { text: `${degrees}°C${wet ? ' and raining' : ''}`, wet, degrees };
   } catch {
     return null;
   }
+}
+
+type Filters = Parameters<typeof searchRestaurants>[1];
+
+/** What suits the weather, most fitting first. */
+export function forWeather({ wet, degrees }: Weather): { why: string; tries: Filters[] } {
+  if (wet) return { why: 'so something hot and crisp', tries: [{ cuisine: 'Street Food', min_spice: 2 }, { min_spice: 3 }] };
+  if (degrees >= 26) return { why: 'so something light', tries: [{ cuisine: 'Healthy', max_spice: 2 }, { max_spice: 1 }] };
+  if (degrees <= 20) return { why: 'so something warm and spicy', tries: [{ min_spice: 4 }, { min_spice: 3 }] };
+  return { why: 'good weather for street food', tries: [{ cuisine: 'Street Food' }, {}] };
 }
 
 /** Up to four ready-made requests, each backed by a dish this user can order now. */
@@ -37,24 +47,32 @@ export async function suggestions(user: Profile) {
   const [weather, usual] = await Promise.all([cityWeather(user.city), usualOrders(user)]);
   const { meal } = localTime();
   const ideas: { text: string; why: string }[] = [];
-  if (usual[0]) ideas.push({ text: `My usual from ${usual[0].restaurant}`, why: `${usual[0].name}, ordered ${usual[0].times === 1 ? 'once' : `${usual[0].times} times`}` });
-
-  const price = user.budget ?? undefined;
-  const pick = async (why: string, filters: Parameters<typeof searchRestaurants>[1]) => {
-    const found: any = await searchRestaurants(user, { max_price: price, limit: 1, ...filters });
-    const best = found.restaurants[0]?.dishes[0];
-    const name = best?.name.replace(/ \([^)]*\)$/, '');
-    if (best && !ideas.some((i) => i.text.includes(name))) ideas.push({ text: `Order ${name}`, why: `${why}: ₹${best.price}, ${best.eta_minutes} min` });
+  const best = async (filters: Filters) => {
+    const found: any = await searchRestaurants(user, { max_price: user.budget ?? undefined, limit: 1, ...filters });
+    return found.restaurants[0]?.dishes[0] as { name: string; price: number; eta_minutes: number } | undefined;
   };
-  if (weather?.wet) await pick(`${weather.text} in ${user.city}`, { cuisine: 'Street Food', min_spice: 2 });
-  else if (weather?.hot) await pick(`${weather.text} in ${user.city}`, { cuisine: 'Healthy', max_spice: 2 });
-  else if (weather?.cold) await pick(`${weather.text} in ${user.city}`, { min_spice: 4 });
-  for (const cuisine of BY_MEAL[meal]) {
-    if (ideas.length >= 3) break;
-    await pick(meal[0].toUpperCase() + meal.slice(1), { cuisine });
+  const pick = async (why: string, tries: Filters[]) => {
+    for (const filters of tries) {
+      const dish = await best(filters);
+      const name = dish?.name.replace(/ \([^)]*\)$/, '');
+      if (!dish || ideas.some((i) => i.text.includes(name!))) continue;
+      ideas.push({ text: `Order ${name}`, why: `${why}: ₹${dish.price}, ${dish.eta_minutes} min` });
+      return;
+    }
+  };
+
+  if (usual[0]) ideas.push({ text: `My usual from ${usual[0].restaurant}`, why: `${usual[0].name}, ordered ${usual[0].times === 1 ? 'once' : `${usual[0].times} times`}` });
+  if (weather) {
+    const { why, tries } = forWeather(weather);
+    await pick(`${weather.text}, ${why}`, tries);
   }
-  await pick('Best rated near you', {});
-  await pick('Quickest near you', { sort_by: 'eta' });
-  await pick('Cheapest near you', { sort_by: 'price' });
-  return { meal, weather: weather?.text ?? null, ideas: ideas.slice(0, 4) };
+  await pick(meal[0].toUpperCase() + meal.slice(1), BY_MEAL[meal].map((cuisine) => ({ cuisine })));
+  const spicy = await best({ min_spice: 3 });
+  if (spicy) {
+    const limit = Math.min(Math.ceil(spicy.price / 50) * 50, user.budget ?? Infinity);
+    ideas.push({ text: `Bhai, kuch teekha khilao ${limit} ke andar`, why: 'Hinglish works, and so does हिन्दी' });
+  }
+  if (ideas.length < 4) await pick('Quickest near you', [{ sort_by: 'eta' }]);
+  if (ideas.length < 4) await pick('Cheapest near you', [{ sort_by: 'price' }]);
+  return { meal, city: user.city, weather: weather?.text ?? null, ideas: ideas.slice(0, 4) };
 }

@@ -50,6 +50,12 @@ input[type='radio'], input[type='checkbox'] { width: auto; accent-color: var(--i
 .mark { width: 16px; height: 16px; flex: none; margin-top: 3px; }
 .mark.veg { color: var(--veg); } .mark.egg { color: var(--egg); } .mark.nonveg { color: var(--nonveg); }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.button { color: inherit; padding: 5px 12px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); text-decoration: none; }
+.button:hover { border-color: var(--ink); }
+.split { display: grid; gap: 4px; }
+.split div, .sum { display: flex; justify-content: space-between; gap: 16px; }
+.split small { display: block; }
+.split dd { font-variant-numeric: tabular-nums; }
 
 /* Forms */
 form { display: grid; gap: 14px; }
@@ -89,6 +95,7 @@ legend, .field { font-weight: 500; font-size: .95rem; padding: 0; }
 .log > * { width: 100%; max-width: 700px; margin-inline: auto; }
 .log > :first-child { margin-top: auto; }
 .start { display: grid; gap: 12px; padding-bottom: 12px; }
+.log > .start { margin-block: auto; }
 .ideas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 .ideas button { width: 100%; height: 100%; text-align: left; padding: 10px 14px; }
 .ideas strong { display: block; font-weight: 500; }
@@ -125,7 +132,9 @@ legend, .field { font-weight: 500; font-size: .95rem; padding: 0; }
 .totals dt { color: var(--soft); }
 .totals dd { text-align: right; font-weight: 500; overflow-wrap: anywhere; }
 .confirm { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
-.share { border-top: 1px solid var(--line); padding-top: 10px; font-size: .9rem; }
+.share { display: grid; gap: 8px; justify-items: start; border-top: 1px solid var(--line); padding-top: 10px; font-size: .9rem; }
+.share .field { width: 100%; }
+.cart .split { border-block: 1px solid var(--line); padding-block: 10px; }
 .timeline li { position: relative; padding: 0 0 8px 20px; color: var(--soft); }
 .timeline li::before { content: ''; position: absolute; left: 0; top: 6px; width: 9px; height: 9px; border: 1.5px solid #a9afa3; border-radius: 50%; background: var(--card); }
 .timeline li:not(:last-child)::after { content: ''; position: absolute; left: 5px; top: 17px; bottom: -4px; width: 1.5px; background: var(--line); }

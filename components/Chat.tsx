@@ -5,13 +5,13 @@ import { DefaultChatTransport, type DynamicToolUIPart, type UIMessage } from 'ai
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReplyStats } from '@/app/api/chat/route';
 import type { Profile } from '@/lib/policy';
-import { api, clock, rupees, STATUS_TEXT, type Order, type Preview } from './api';
+import { api, clock, rupees, STATUS_TEXT, type Cart, type Order, type Preview } from './api';
 import { Timeline } from './OrderPanel';
 import { Trace } from './Trace';
 import { useVoice } from './voice';
 
 type Message = UIMessage<ReplyStats>;
-interface Ideas { meal: string; weather: string | null; ideas: { text: string; why: string }[] }
+interface Ideas { meal: string; city: string; weather: string | null; ideas: { text: string; why: string }[] }
 
 const isTool = (part: Message['parts'][number]): part is DynamicToolUIPart => part.type === 'dynamic-tool';
 const textOf = (message: Message) => message.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim();
@@ -47,7 +47,7 @@ function PreviewCard({ preview, live, onYes, onChange }: { preview: Preview; liv
   );
 }
 
-export function Chat({ user, orders, onChange }: { user: Profile; orders: Order[]; onChange: () => Promise<void> }) {
+export function Chat({ user, orders, cart, onChange }: { user: Profile; orders: Order[]; cart: Cart | null; onChange: () => Promise<void> }) {
   const transport = useMemo(() => new DefaultChatTransport<Message>({
     api: '/api/chat',
     prepareSendMessagesRequest: ({ messages }) => ({ body: { text: textOf(messages.at(-1)!) } }),
@@ -61,14 +61,22 @@ export function Chat({ user, orders, onChange }: { user: Profile; orders: Order[
   const end = useRef<HTMLDivElement>(null);
   const aloudNow = useRef(aloud);
   aloudNow.current = aloud;
+  // After a spoken message Genie reads its reply and then listens again, so a whole order needs no hands.
+  const talking = useRef(false);
 
   const { messages, setMessages, sendMessage, status, error, stop } = useChat<Message>({
     transport,
-    onFinish: ({ message }) => { void onChange(); if (aloudNow.current) voice.speak(textOf(message)); },
+    onFinish: ({ message }) => {
+      void onChange();
+      // Once the order is placed there is nothing to answer, and an open microphone would silence the delivery updates.
+      if (lastResult(message, 'place_order')) talking.current = false;
+      if (aloudNow.current) voice.speak(textOf(message), () => { if (talking.current) voice.listen(language); });
+    },
   });
   const busy = status === 'submitted' || status === 'streaming';
   const send = (text: string) => { if (text.trim() && !busy) { void sendMessage({ text: text.trim() }); setInput(''); } };
-  const voice = useVoice((text) => { setAloud(true); send(text); });
+  const type = (text: string) => { talking.current = false; voice.hush(); send(text); };
+  const voice = useVoice((text) => { talking.current = true; setAloud(true); send(text); });
 
   useEffect(() => { void api<{ messages: Message[] }>('/api/chat').then((r) => setMessages(r.messages)).catch(() => {}); }, [setMessages]);
   useEffect(() => { void api<Ideas>('/api/suggestions').then(setIdeas).catch(() => {}); }, [user.profile_version]);
@@ -77,15 +85,37 @@ export function Chat({ user, orders, onChange }: { user: Profile; orders: Order[
   const finishedTools = messages.at(-1)?.parts.filter((p) => isTool(p) && p.state === 'output-available').length ?? 0;
   useEffect(() => { if (busy && finishedTools) void onChange(); }, [finishedTools]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const tell = (list: { text: string; at: string }[]) => {
+    if (!list.length) return;
+    setUpdates((before) => [...before, ...list.map((u) => ({ ...u, after: messages.at(-1)?.id ?? '' }))]);
+    if (aloudNow.current && !busy) voice.speak(list.map((u) => u.text).join(' '));
+  };
+
+  // Friends add dishes from a shared link. Say so in the chat.
+  const shares = useRef<Record<string, number> | null>(null);
+  useEffect(() => {
+    if (!cart) return;
+    const now: Record<string, number> = {};
+    const news: string[] = [];
+    for (const item of cart.items) {
+      for (const { name, quantity } of item.added_by) {
+        const key = `${name} ${item.dish_id}`;
+        now[key] = quantity;
+        const more = quantity - (shares.current?.[key] ?? 0);
+        if (shares.current && more > 0) news.push(`${name} added ${more} × ${item.name}, ${rupees(more * item.unit_price)}.`);
+      }
+    }
+    shares.current = now;
+    tell(news.map((text) => ({ text, at: new Date().toISOString() })));
+  }, [cart]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Order updates arrive by server push and are written into the conversation.
   const known = useRef<Record<string, string>>({});
   useEffect(() => {
     for (const order of orders) {
       const before = known.current[order.order_id];
       if (before && before !== order.status) {
-        const text = `${order.restaurant}: ${STATUS_TEXT[order.status].toLowerCase()}.`;
-        setUpdates((list) => [...list, { after: messages.at(-1)?.id ?? '', text, at: order.timeline.at(-1)!.at }]);
-        if (aloudNow.current && !busy) voice.speak(text);
+        tell([{ text: `${order.restaurant}: ${STATUS_TEXT[order.status].toLowerCase()}.`, at: order.timeline.at(-1)!.at }]);
       }
       known.current[order.order_id] = order.status;
     }
@@ -110,10 +140,13 @@ export function Chat({ user, orders, onChange }: { user: Profile; orders: Order[
         {!messages.length && (
           <div className="start">
             <h1>What would you like to eat{user.kind === 'guest' ? '' : `, ${user.name}`}?</h1>
-            <p className="hint">Genie already knows your diet, allergies and budget. English, Hindi and Hinglish all work.</p>
+            <p>
+              {ideas ? `It is ${ideas.meal} in ${ideas.city}${ideas.weather ? `, ${ideas.weather}` : ''}. ` : ''}
+              Type, or press Speak and talk: Genie answers aloud and then listens for your yes.
+            </p>
             {ideas && ideas.ideas.length > 0 && (
               <ul className="ideas">{ideas.ideas.map((idea) => (
-                <li key={idea.text}><button onClick={() => send(idea.text)}><strong>{idea.text}</strong> <small>{idea.why}</small></button></li>
+                <li key={idea.text}><button onClick={() => type(idea.text)}><strong>{idea.text}</strong> <small>{idea.why}</small></button></li>
               ))}</ul>
             )}
           </div>
@@ -132,7 +165,7 @@ export function Chat({ user, orders, onChange }: { user: Profile; orders: Order[
                 {tools.length > 0 && <Trace parts={tools} />}
                 {textOf(message) && <Text text={textOf(message)} />}
                 {preview && !placed && (!busy || !last) && (
-                  <PreviewCard preview={preview} live={last && !busy} onYes={() => send('Yes, place the order')} onChange={() => box.current?.focus()} />
+                  <PreviewCard preview={preview} live={last && !busy} onYes={() => type('Yes, place the order')} onChange={() => box.current?.focus()} />
                 )}
                 {order && <div className="card preview"><h3>{order.restaurant}, {rupees(order.total)}</h3><Timeline order={order} /></div>}
                 {stats && <p className="stats">{(stats.ms / 1000).toFixed(1)} s · {tools.length} tool {tools.length === 1 ? 'call' : 'calls'} · {stats.model} · ${stats.cost_usd.toFixed(4)}</p>}
@@ -146,22 +179,22 @@ export function Chat({ user, orders, onChange }: { user: Profile; orders: Order[
         <div ref={end} />
       </div>
 
-      <form className="composer" onSubmit={(e) => { e.preventDefault(); send(input); }}>
+      <form className="composer" onSubmit={(e) => { e.preventDefault(); type(input); }}>
         <textarea ref={box} value={voice.listening ? voice.heard : input} rows={1} maxLength={2000} autoFocus
           placeholder={voice.listening ? 'Listening' : 'Something spicy under ₹300 in 30 minutes'} aria-label="Message Genie"
           onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(input); } }} />
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); type(input); } }} />
         {busy ? <button type="button" onClick={() => void stop()}>Stop</button> : <button className="primary" disabled={!input.trim()}>Send</button>}
         <div className="tools">
-          {voice.supported && (
+          {!voice.supported ? <span className="hint">To speak instead of typing, open this page in Chrome, Edge or Safari.</span> : (
             <>
-              <button type="button" aria-pressed={voice.listening} disabled={busy} onClick={() => voice.listen(language)}>{voice.listening ? 'Stop listening' : 'Speak'}</button>
+              <button type="button" aria-pressed={voice.listening} disabled={busy} onClick={() => { if (voice.listening) { talking.current = false; voice.stopListening(); } else voice.listen(language); }}>{voice.listening ? 'Stop listening' : 'Speak'}</button>
               <select aria-label="Voice language" value={language} onChange={(e) => setLanguage(e.target.value)}>
                 <option value="en-IN">English, Hinglish</option><option value="hi-IN">हिन्दी</option>
               </select>
             </>
           )}
-          <label className="choice"><input type="checkbox" checked={aloud} onChange={(e) => { setAloud(e.target.checked); window.speechSynthesis?.cancel(); }} /> Read replies aloud</label>
+          <label className="choice"><input type="checkbox" checked={aloud} onChange={(e) => { setAloud(e.target.checked); talking.current = false; voice.hush(); }} /> Read replies aloud</label>
           {messages.length > 0 && !busy && <button type="button" className="link" onClick={async () => { await api('/api/chat', undefined, 'DELETE'); setMessages([]); setUpdates([]); }}>Clear chat</button>}
           {voice.problem && <span className="error" role="alert">{voice.problem}</span>}
         </div>

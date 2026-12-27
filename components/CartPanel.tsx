@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { splitBill } from '@/lib/split';
 import { api, rupees, type Cart, type Preview } from './api';
+import { Split } from './Split';
 import { VegMark } from './VegMark';
 
 /** The cart, and a way to order that does not involve a language model. */
@@ -11,14 +13,20 @@ export function CartPanel({ cart, onCart, onRefresh }: { cart: Cart | null; onCa
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState('');
+  const [copied, setCopied] = useState(false);
 
   const fingerprint = JSON.stringify(cart?.items.map((i) => [i.dish_id, i.quantity]));
-  useEffect(() => { setPreview(null); setAgain(null); }, [fingerprint]);
+  useEffect(() => {
+    setPreview(null);
+    setAgain(null);
+    // A link ends with the order it was made for.
+    void api<{ url: string | null }>('/api/group').then((r) => setLink(r.url ?? ''), () => {});
+  }, [fingerprint]);
 
   // Friends add dishes from their own phones, so look again while a link is out.
   useEffect(() => {
     if (!link) return;
-    const timer = setInterval(() => void onRefresh().catch(() => {}), 8000);
+    const timer = setInterval(() => void onRefresh().catch(() => {}), 4000);
     return () => clearInterval(timer);
   }, [link]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -39,12 +47,9 @@ export function CartPanel({ cart, onCart, onRefresh }: { cart: Cart | null; onCa
     setAgain(null);
     await onRefresh();
   });
-  const share = () => act(async () => {
-    const { url } = await api('/api/group', {});
-    setLink(url);
-    await navigator.clipboard?.writeText(url).catch(() => {});
-  });
+  const share = () => act(async () => { setLink((await api('/api/group', {})).url); setCopied(false); });
 
+  const split = splitBill('You', cart?.items ?? []);
   return (
     <section className="card cart">
       <h2>Cart</h2>
@@ -55,7 +60,7 @@ export function CartPanel({ cart, onCart, onRefresh }: { cart: Cart | null; onCa
             {cart.items.map((item) => (
               <li key={item.dish_id}>
                 <VegMark type={item.veg_type} />
-                <span>{item.name}{item.added_by && <small> added by {item.added_by}</small>}</span>
+                <span>{item.name}</span>
                 <span className="stepper">
                   <button disabled={busy} aria-label={`One less ${item.name}`} onClick={() => change({ dish_id: item.dish_id, mode: 'set', quantity: item.quantity - 1 })}>−</button>
                   <output aria-label={`Quantity of ${item.name}`}>{item.quantity}</output>
@@ -65,6 +70,7 @@ export function CartPanel({ cart, onCart, onRefresh }: { cart: Cart | null; onCa
               </li>
             ))}
           </ul>
+          {split.length > 0 && <Split parts={split} />}
           <dl className="totals">
             <div><dt>Total</dt><dd>{rupees(cart.total)}</dd></div>
             {cart.eta_minutes !== null && <div><dt>Arrives in</dt><dd>about {cart.eta_minutes} min</dd></div>}
@@ -95,8 +101,15 @@ export function CartPanel({ cart, onCart, onRefresh }: { cart: Cart | null; onCa
       )}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="share">
-        {link ? <label className="field">Send this link to friends. It lasts 3 hours.<input readOnly value={link} onFocus={(e) => e.currentTarget.select()} /></label>
-          : <button className="link" disabled={busy} onClick={share}>Order together: get a link for friends</button>}
+        {link ? (
+          <>
+            <label className="field">Friends can add dishes with this link<input readOnly value={link} onFocus={(e) => e.currentTarget.select()} /></label>
+            <p className="actions">
+              <button onClick={() => void navigator.clipboard?.writeText(link).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy link'}</button>
+              <a className="button" href={`https://wa.me/?text=${encodeURIComponent(`Add your food to my order: ${link}`)}`} target="_blank" rel="noreferrer">Send on WhatsApp</a>
+            </p>
+          </>
+        ) : <button className="link" disabled={busy} onClick={share}>Order together: get a link for friends</button>}
       </div>
     </section>
   );

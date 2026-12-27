@@ -18,7 +18,14 @@ Open the live app and press **Try it as a guest**, or use a demo login:
 
 Everyone who tries the app shares these three accounts, so you may find changes someone else made. A guest or a new sign-up is yours alone. No real money or food is involved.
 
-Things to say: "something spicy under 300 in 30 minutes", then "make it two", then "yes". Or "bhai kuch meetha khilao". Or "something nice", to see it ask.
+Things to say: "something spicy under 300 in 30 minutes", then "make it two", then "yes". Or "something nice", to see it ask.
+
+### Each bonus in 30 seconds
+
+- **Voice:** in Chrome, Edge or Safari press **Speak** and say "something spicy under 300". Genie answers aloud and listens again, so you can say "yes" without touching anything. After the order it reads out the delivery updates.
+- **Hinglish and Hindi:** press the card "Bhai, kuch teekha khilao", or type "मुझे कुछ मीठा चाहिए". The reply comes in the same language and script.
+- **Group order:** put a dish in the cart, press **Order together** and open the link on another phone or in a private window. Add a dish under another name. The chat says who added what, the cart shows what each person owes, and after you order, your friend's page follows the delivery.
+- **Time and weather:** the first screen names the hour and the live weather in your city, and suggests a dish for each. Change the city in your profile and the cards change.
 
 ## Get a test token for MCP
 
@@ -49,7 +56,7 @@ All tools have typed input and output schemas. Errors say what went wrong and wh
 
 ## Run it on your computer
 
-You need Node 22 or later. There is no database to install.
+You need Node 22. There is no database to install.
 
 ```bash
 npm install
@@ -64,7 +71,7 @@ npm run dev                  # http://localhost:8081
 | `GENIE_MODEL`, `GENIE_FALLBACK_MODELS`, `GENIE_DAILY_MESSAGES` | Optional. Model, fallbacks, and a daily limit on messages. |
 
 ```bash
-npm test            # 43 tests, in memory, about 6 seconds
+npm test            # 46 tests, in memory, about 6 seconds
 npm run typecheck
 npm run eval        # real conversations with the model, needs the app running
 TWIGGY_URL=LIVE_URL npm test   # the MCP tests against the deployed server
@@ -83,9 +90,9 @@ TWIGGY_URL=LIVE_URL npm test   # the MCP tests against the deployed server
 | **G1** Streaming replies and a readable tool trace | Done |
 | **G2** Memory: "my usual" | Done, from past orders |
 | **G3** Live tracking pushed into the chat | Done, server-sent events |
-| **Bonus** Voice in and out | Done with the browser's own speech engine. Input needs Chrome, Edge or Safari |
+| **Bonus** Voice in and out | Done, hands-free from request to order. Uses the browser's own speech engine; input needs Chrome, Edge or Safari |
 | **Bonus** Hindi and Hinglish | Done |
-| **Bonus** Group order from a shared link | Done. The host's diet and allergy rules apply to everyone |
+| **Bonus** Group order from a shared link | Done, with the bill split per person. The host's diet and allergy rules apply to everyone |
 | **Bonus** Suggestions by time of day and weather | Done, weather from Open-Meteo |
 
 Not done: payment, real delivery fees, password reset, editing the menu.

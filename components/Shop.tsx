@@ -85,7 +85,7 @@ export function Shop({ user: initial, cities }: { user: Profile; cities: string[
 
       <main>
         <div className="main" hidden={view === 'browse'}>
-          <Chat user={user} orders={orders} onChange={refresh} />
+          <Chat user={user} orders={orders} cart={cart} onChange={refresh} />
         </div>
         {view === 'browse' && <div className="main"><Browse cart={cart} onCart={setCart} /></div>}
       </main>

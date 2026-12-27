@@ -5,7 +5,7 @@
   "description": "Order food from any AI assistant, over MCP",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": "22.x"
   },
   "scripts": {
     "dev": "npm run db:setup && next dev -p 8081",

@@ -3,12 +3,14 @@ import { limitRate } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { ToolError } from '@/lib/errors';
 import { runGenie } from '@/lib/genie';
-import { readJson, sessionToken, signedIn } from '@/lib/http';
+import { clientIp, readJson, sessionToken, signedIn } from '@/lib/http';
 import type { Profile } from '@/lib/policy';
 
 export const maxDuration = 120;
 
 const HISTORY = 24;
+const DAILY_MESSAGES = Number(process.env.GENIE_DAILY_MESSAGES ?? 600);
+const ENOUGH = 'Genie has answered all the messages it can today. You can still order from the menu.';
 
 export interface ReplyStats { model: string; ms: number; steps: number; input_tokens: number; output_tokens: number; cost_usd: number }
 
@@ -43,7 +45,9 @@ export const POST = signedIn(async (user, request) => {
   const text = String((await readJson(request)).text ?? '').trim().slice(0, 2000);
   if (!text) throw new ToolError('EMPTY_MESSAGE', 'Type a message first.', 'Send some text.', {}, 400);
   await limitRate(`chat:${user.id}`, 20, 60);
-  await limitRate('chat:all', Number(process.env.GENIE_DAILY_MESSAGES ?? 3000), 86_400);
+  // The model costs money, so one visitor cannot use up the day and one day cannot use up the month.
+  await limitRate(`chat:${clientIp(request)}`, DAILY_MESSAGES / 2, 86_400, ENOUGH);
+  await limitRate('chat:all', DAILY_MESSAGES, 86_400, ENOUGH);
 
   const message: UIMessage = { id: generateId(), role: 'user', parts: [{ type: 'text', text }] };
   await save(user, message);

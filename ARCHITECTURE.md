@@ -82,7 +82,7 @@ The limit of this design: with an MCP client we do not control, the server can p
 | `confirmations` | What a preview showed: dishes, total, address, expiry (10 minutes), status, and the acknowledgement code. |
 | `orders`, `order_events` | A placed order and its timeline. |
 | `chat_messages` | Genie's conversations. The browser sends only new text, so nobody can forge an earlier tool result. |
-| `group_links`, `rate_limits` | Shared carts and request counters. |
+| `group_links`, `rate_limits` | Shared carts and request counters. A link belongs to one order: once that is placed, friends can follow it but cannot touch the next cart. Each cart line records how many of it each friend asked for, which gives the split bill. |
 
 Order status is not updated by a background job. When an order is placed, the simulator writes its whole timeline to `order_events`, with times in the future. The current status is the latest row whose time has passed. This survives restarts, needs no scheduler, and every reader sees the same status. The browser gets each change by server-sent events and writes it into the chat.
 

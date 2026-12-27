@@ -73,7 +73,8 @@ create table if not exists cart_items (
   user_id  uuid not null references carts(user_id) on delete cascade,
   dish_id  text not null references dishes(id),
   quantity int not null check (quantity between 1 and 50),
-  added_by text,
+  -- In a group order: [{name, quantity}] for each friend. The rest is the owner's.
+  added_by jsonb not null default '[]',
   added_at timestamptz not null default clock_timestamp(),
   primary key (user_id, dish_id)
 );
@@ -137,6 +138,7 @@ create table if not exists chat_messages (
 create table if not exists group_links (
   code       text primary key,
   user_id    uuid not null references users(id) on delete cascade,
+  created_at timestamptz not null default clock_timestamp(),
   expires_at timestamptz not null
 );
 

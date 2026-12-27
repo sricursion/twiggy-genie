@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import dishes from '../data/dishes.json';
 import { checkDish, type Diet, type Dish } from '../lib/policy';
+import { parseAllergens } from '../lib/profile';
+import { words } from '../lib/text';
 
 // A second, separately written statement of the rules, checked against every
 // dish in the dataset for every diet and allergen.
@@ -26,4 +28,15 @@ it('agrees with the plain rules for every dish, diet and allergen', () => {
     }
   }
   expect(checked).toBe(3000 * 4 * 8);
+});
+
+// The rules trust the tags, so the tags have to be right. This fails if a dish
+// says "paneer" or "prawn" in its name and the matching tag is missing.
+it('finds no dish whose name contradicts its allergen or veg tags', () => {
+  const wrong = (dishes as Dish[]).filter((dish) => words(dish.name).some((word) => {
+    const { allergens } = parseAllergens([word]);
+    return (allergens.length > 0 && !allergens.some((tag) => dish.allergens.includes(tag)))
+      || (/^(chicken|mutton|fish|prawn|crab|rogan)$/.test(word) && dish.veg_type !== 'nonveg');
+  }));
+  expect(wrong.map((d) => `${d.id} ${d.name}`)).toEqual([]);
 });

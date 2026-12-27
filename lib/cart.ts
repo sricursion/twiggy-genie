@@ -3,6 +3,7 @@ import { db, type Queryable } from './db';
 import { ToolError } from './errors';
 import { distanceKm, etaMinutes, travelMinutes } from './geo';
 import { acknowledgementReasons, checkDish, type Block, type Dish, type Profile } from './policy';
+import { nextShares, type Share } from './split';
 
 export const MAX_QUANTITY = 50;
 
@@ -15,7 +16,7 @@ export interface CartLine {
   veg_type: Dish['veg_type'];
   spice_level: number;
   allergens: string[];
-  added_by: string | null;
+  added_by: Share[];
 }
 
 export interface CartState {
@@ -40,7 +41,7 @@ export async function readCart(q: Queryable, user: Profile): Promise<CartState> 
   const [cart] = await q.query(
     `select c.version, r.id, r.name, r.city, r.is_open, r.lat, r.lng
      from carts c left join restaurants r on r.id = c.restaurant_id where c.user_id = $1`, [user.id]);
-  const rows = await q.query<Dish & { quantity: number; added_by: string | null }>(
+  const rows = await q.query<Dish & { quantity: number; added_by: Share[] }>(
     `select d.*, i.quantity, i.added_by from cart_items i join dishes d on d.id = i.dish_id
      where i.user_id = $1 order by i.added_at, d.id`, [user.id]);
   const checked = rows.map((row) => ({
@@ -133,7 +134,7 @@ export async function changeCart(user: Profile, change: CartChange) {
   return (await db()).tx(async (q) => {
     const locked = await lockCart(q, user.id);
     const fresh = await reloadUser(q, user.id);
-    const existing = await q.query('select dish_id, quantity from cart_items where user_id = $1', [user.id]);
+    const existing = await q.query('select dish_id, quantity, added_by from cart_items where user_id = $1', [user.id]);
     const inCart = (id: string) => existing.find((row) => row.dish_id === id);
 
     if (removing) {
@@ -179,16 +180,17 @@ export async function changeCart(user: Profile, change: CartChange) {
       } else if (replaced) {
         await q.query('delete from cart_items where user_id = $1 and dish_id = $2', [user.id, replaced]);
       }
-      const kept = locked.restaurant_id === restaurant.id && dish.id !== replaced ? inCart(dish.id)?.quantity ?? 0 : 0;
+      const line = locked.restaurant_id === restaurant.id && dish.id !== replaced ? inCart(dish.id) : undefined;
+      const kept = line?.quantity ?? 0;
       const next = mode === 'add' ? kept + quantity : quantity;
       if (next > MAX_QUANTITY) {
         throw new ToolError('BAD_QUANTITY', `That would make ${next} of ${dish.name}. The limit is ${MAX_QUANTITY}.`,
           'Ask the user for a smaller quantity.', {}, 400);
       }
       await q.query(
-        `insert into cart_items (user_id, dish_id, quantity, added_by) values ($1, $2, $3, $4)
-         on conflict (user_id, dish_id) do update set quantity = excluded.quantity`,
-        [user.id, dish.id, next, change.added_by ?? null]);
+        `insert into cart_items (user_id, dish_id, quantity, added_by) values ($1, $2, $3, $4::jsonb)
+         on conflict (user_id, dish_id) do update set quantity = excluded.quantity, added_by = excluded.added_by`,
+        [user.id, dish.id, next, JSON.stringify(nextShares(line?.added_by ?? [], next, change.added_by, quantity))]);
       await q.query('update carts set restaurant_id = $2 where user_id = $1', [user.id, restaurant.id]);
     }
     await q.query(

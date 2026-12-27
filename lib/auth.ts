@@ -141,7 +141,7 @@ export async function reloadUser(q: Queryable, userId: string): Promise<Profile>
 }
 
 /** Counts hits in the database, because serverless instances share no memory. */
-export async function limitRate(key: string, max: number, windowSeconds: number): Promise<void> {
+export async function limitRate(key: string, max: number, windowSeconds: number, message = 'Too many requests.'): Promise<void> {
   const rows = await (await db()).query(
     `insert into rate_limits (key, window_start, hits)
      values ($1, to_timestamp(floor(extract(epoch from now()) / $2) * $2), 1)
@@ -149,6 +149,6 @@ export async function limitRate(key: string, max: number, windowSeconds: number)
      returning hits`,
     [key, windowSeconds]);
   if (rows[0].hits > max) {
-    throw new ToolError('RATE_LIMITED', 'Too many requests.', `Wait up to ${windowSeconds} seconds and try again.`, {}, 429);
+    throw new ToolError('RATE_LIMITED', message, `Wait up to ${windowSeconds} seconds and try again.`, {}, 429);
   }
 }

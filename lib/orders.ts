@@ -5,6 +5,7 @@ import { ToolError } from './errors';
 import { etaMinutes } from './geo';
 import { acknowledgementReasons, type Profile } from './policy';
 import { randomId, shortCode } from './secrets';
+import type { Share } from './split';
 
 export const CONFIRMATION_MINUTES = 10;
 export const STATUSES = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const;
@@ -191,7 +192,7 @@ async function readOrder(q: Queryable, userId: string, orderId?: string) {
     status,
     restaurant: order.restaurant_name as string,
     restaurant_id: order.restaurant_id as string,
-    items: order.lines as { dish_id: string; name: string; quantity: number; unit_price: number; line_total: number }[],
+    items: order.lines as { dish_id: string; name: string; quantity: number; unit_price: number; line_total: number; added_by: Share[] }[],
     total: order.total as number,
     currency: 'INR',
     delivery_address: order.address as string,
@@ -243,6 +244,7 @@ export async function usualOrders(user: Profile) {
        count(*)::int as times, (array_agg((line->>'quantity')::int order by o.placed_at desc))[1] as last_quantity
      from orders o cross join jsonb_array_elements(o.lines) as line
      where o.user_id = $1 and o.cancelled_at is null
+       and (line->>'quantity')::int > (select coalesce(sum((s->>'quantity')::int), 0) from jsonb_array_elements(line->'added_by') s)
      group by line->>'dish_id', o.restaurant_id
      order by times desc, max(o.placed_at) desc limit 5`, [user.id]);
 }
