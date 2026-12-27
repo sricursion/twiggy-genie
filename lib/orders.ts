@@ -4,7 +4,7 @@ import { db, type Queryable, type Row } from './db';
 import { ToolError } from './errors';
 import { etaMinutes } from './geo';
 import { acknowledgementReasons, type Profile } from './policy';
-import { randomId, sha256, shortCode } from './secrets';
+import { randomId, shortCode } from './secrets';
 
 export const CONFIRMATION_MINUTES = 10;
 export const STATUSES = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const;
@@ -39,17 +39,24 @@ export async function previewOrder(user: Profile, limits: { max_total?: number }
     }
 
     const reasons = acknowledgementReasons(cart.total, fresh.budget);
-    const confirmationId = randomId('cnf_', 16);
-    await q.query(`update confirmations set status = 'SUPERSEDED' where user_id = $1 and status = 'ACTIVE'`, [user.id]);
-    const [saved] = await q.query(
-      `insert into confirmations (id_hash, user_id, cart_version, profile_version, restaurant_id, address, lines,
+    // Previewing an unchanged order again gives the same id, so that a yes to
+    // the first preview is still a yes to the second.
+    const [same] = await q.query(
+      `update confirmations set expires_at = now() + make_interval(mins => $6)
+       where user_id = $1 and status = 'ACTIVE' and expires_at > now() and cart_version = $2
+         and profile_version = $3 and total = $4 and lines = $5::jsonb
+       returning id, expires_at`,
+      [user.id, cart.version, fresh.profile_version, cart.total, JSON.stringify(cart.lines), CONFIRMATION_MINUTES]);
+    if (!same) await q.query(`update confirmations set status = 'SUPERSEDED' where user_id = $1 and status = 'ACTIVE'`, [user.id]);
+    const [saved] = same ? [same] : await q.query(
+      `insert into confirmations (id, user_id, cart_version, profile_version, restaurant_id, address, lines,
          total, eta_minutes, travel_minutes, ack_reasons, expires_at)
        values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, now() + make_interval(mins => $12))
-       returning expires_at`,
-      [sha256(confirmationId), user.id, cart.version, fresh.profile_version, cart.restaurant.id, fresh.address,
+       returning id, expires_at`,
+      [randomId('cnf_', 16), user.id, cart.version, fresh.profile_version, cart.restaurant.id, fresh.address,
         JSON.stringify(cart.lines), cart.total, etaMinutes(cart.prep, cart.travel), cart.travel, reasons, CONFIRMATION_MINUTES]);
     return {
-      confirmation_id: confirmationId,
+      confirmation_id: saved.id as string,
       expires_at: new Date(saved.expires_at).toISOString(),
       ...cartView(fresh, cart),
       second_yes_reasons: reasons,
@@ -73,17 +80,17 @@ function refuseBlockedLines(blocked: { line: { name: string; dish_id: string }; 
  * high total, a code. Items, prices, address and user all come from the server.
  */
 export async function placeOrder(user: Profile, input: { confirmation_id: string; acknowledgement_code?: string }) {
-  const idHash = sha256(input.confirmation_id.trim());
+  const id = input.confirmation_id.trim();
   const outcome = await (await db()).tx(async (q): Promise<Row | ToolError> => {
     const locked = await lockCart(q, user.id);
     const [quote] = await q.query(
-      `select *, expires_at <= now() as expired from confirmations where id_hash = $1 and user_id = $2 for update`,
-      [idHash, user.id]);
+      `select *, expires_at <= now() as expired from confirmations where id = $1 and user_id = $2 for update`,
+      [id, user.id]);
     if (!quote) {
       return new ToolError('CONFIRMATION_NOT_FOUND', 'This confirmation_id is not valid. No order was placed.', PREVIEW_AGAIN, {}, 404);
     }
     if (quote.status === 'CONSUMED') {
-      const [order] = await q.query('select id from orders where confirmation_hash = $1', [idHash]);
+      const [order] = await q.query('select id from orders where confirmation_id = $1', [id]);
       return new ToolError('CONFIRMATION_ALREADY_USED', `This confirmation_id already placed order ${order.id}. No second order was placed.`,
         'Call track_order to follow it. For another order, start with preview_order.', { order_id: order.id });
     }
@@ -101,7 +108,7 @@ export async function placeOrder(user: Profile, input: { confirmation_id: string
     // From here on a mismatch kills the quote for good. The error is returned,
     // not thrown, so that this update is committed.
     const invalidate = async (error: ToolError) => {
-      await q.query(`update confirmations set status = 'INVALIDATED' where id_hash = $1`, [idHash]);
+      await q.query(`update confirmations set status = 'INVALIDATED' where id = $1`, [id]);
       return error;
     };
     const fresh = await reloadUser(q, user.id);
@@ -127,9 +134,9 @@ export async function placeOrder(user: Profile, input: { confirmation_id: string
     const reasons = quote.ack_reasons as string[];
     if (reasons.length) {
       const given = input.acknowledgement_code?.trim().toUpperCase();
-      if (!given || !quote.ack_hash || sha256(given) !== quote.ack_hash) {
-        const code = shortCode(6);
-        await q.query('update confirmations set ack_hash = $2 where id_hash = $1', [idHash, sha256(code)]);
+      if (!given || given !== quote.ack_code) {
+        const code = quote.ack_code ?? shortCode(6);
+        await q.query('update confirmations set ack_code = $2 where id = $1', [id, code]);
         return new ToolError('ACK_REQUIRED', `No order was placed yet, because ${reasons.join(' and ')}.`,
           'Tell the user this and ask again. Only after a second yes, call place_order with the same confirmation_id and this acknowledgement_code.',
           { acknowledgement_code: code, total: quote.total, reasons });
@@ -138,16 +145,16 @@ export async function placeOrder(user: Profile, input: { confirmation_id: string
 
     const used = await q.query(
       `update confirmations set status = 'CONSUMED'
-       where id_hash = $1 and user_id = $2 and status = 'ACTIVE' and expires_at > now() returning id_hash`,
-      [idHash, user.id]);
+       where id = $1 and user_id = $2 and status = 'ACTIVE' and expires_at > now() returning id`,
+      [id, user.id]);
     if (!used.length) {
       return new ToolError('CONFIRMATION_EXPIRED', 'This confirmation_id is no longer valid. No order was placed.', PREVIEW_AGAIN);
     }
     const orderId = `TG-${shortCode(8)}`;
     await q.query(
-      `insert into orders (id, user_id, confirmation_hash, restaurant_id, restaurant_name, address, lines, total, eta_minutes)
+      `insert into orders (id, user_id, confirmation_id, restaurant_id, restaurant_name, address, lines, total, eta_minutes)
        values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)`,
-      [orderId, user.id, idHash, cart.restaurant.id, cart.restaurant.name, quote.address,
+      [orderId, user.id, id, cart.restaurant.id, cart.restaurant.name, quote.address,
         JSON.stringify(quote.lines), quote.total, quote.eta_minutes]);
     const cooked = PREPARE_AFTER + cart.prep * SECONDS_PER_MINUTE;
     const arrived = cooked + Math.min(cart.travel ?? LONGEST_TRIP, LONGEST_TRIP) * SECONDS_PER_MINUTE;

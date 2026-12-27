@@ -79,7 +79,7 @@ create table if not exists cart_items (
 );
 
 create table if not exists confirmations (
-  id_hash         text primary key,
+  id              text primary key,
   user_id         uuid not null references users(id) on delete cascade,
   status          text not null default 'ACTIVE'
                   check (status in ('ACTIVE', 'SUPERSEDED', 'INVALIDATED', 'CONSUMED')),
@@ -92,7 +92,7 @@ create table if not exists confirmations (
   eta_minutes     int,
   travel_minutes  int,
   ack_reasons     text[] not null default '{}',
-  ack_hash        text,
+  ack_code        text,
   created_at      timestamptz not null default now(),
   expires_at      timestamptz not null
 );
@@ -103,7 +103,7 @@ create index if not exists confirmations_user on confirmations(user_id, status);
 create table if not exists orders (
   id                text primary key,
   user_id           uuid not null references users(id) on delete cascade,
-  confirmation_hash text not null unique references confirmations(id_hash),
+  confirmation_id   text not null unique references confirmations(id),
   restaurant_id     text not null references restaurants(id),
   restaurant_name   text not null,
   address           text not null,

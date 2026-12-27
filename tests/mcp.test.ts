@@ -113,10 +113,14 @@ describe('confirmation', () => {
     expect((await s.call('place_order', { confirmation_id: quote.confirmation_id })).error.code).toBe('CONFIRMATION_INVALID');
   });
 
-  it('keeps only the latest preview', async () => {
+  it('gives the same id for an unchanged order and a new one after a change', async () => {
     const s = await connect(veg);
     const first = await preview(s);
+    const again = await s.call('preview_order');
+    expect(again.confirmation_id).toBe(first.confirmation_id);
+    await s.call('add_to_cart', { dish_id: first.items[0].dish_id, quantity: 1 });
     const second = await s.call('preview_order');
+    expect(second.confirmation_id).not.toBe(first.confirmation_id);
     expect((await s.call('place_order', { confirmation_id: first.confirmation_id })).error.code).toBe('CONFIRMATION_SUPERSEDED');
     expect((await s.call('place_order', { confirmation_id: second.confirmation_id })).status).toBe('PLACED');
   });
@@ -164,7 +168,7 @@ describe('confirmation', () => {
   it.skipIf(isLive)('cannot be bypassed by writing an order row directly', async () => {
     const [user] = await sql('select id from users limit 1');
     await expect(sql(
-      `insert into orders (id, user_id, confirmation_hash, restaurant_id, restaurant_name, address, lines, total)
+      `insert into orders (id, user_id, confirmation_id, restaurant_id, restaurant_name, address, lines, total)
        values ('X', $1, 'made-up', 'R001', 'x', 'x', '[]', 1)`, [user.id])).rejects.toThrow();
   });
 });

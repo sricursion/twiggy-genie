@@ -1,0 +1,106 @@
+# Architecture
+
+One Next.js app and one Postgres database. The web app, the REST API and the MCP server are three doors into the same service layer, so a rule written once holds everywhere.
+
+```mermaid
+flowchart LR
+  subgraph clients [Clients]
+    B[Web app: chat, menu, cart]
+    M[MCP clients: Claude, Cursor, scripts]
+  end
+  subgraph app [Next.js on Vercel]
+    R[REST routes<br/>app/api]
+    C[Chat route<br/>app/api/chat]
+    G[Genie agent<br/>lib/genie.ts]
+    P[MCP server<br/>app/mcp, lib/mcp.ts]
+    S[Service layer<br/>catalog, cart, orders]
+    K[Guardrails<br/>lib/policy.ts]
+  end
+  D[(Postgres)]
+  L[Model through OpenRouter]
+  B -->|session cookie| R
+  B -->|message| C
+  C --> G
+  G <--> L
+  G -->|HTTP, the user's own token| P
+  M -->|HTTP, bearer token| P
+  R --> S
+  P --> S
+  S --> K
+  S --> D
+```
+
+Genie has no private way into the shop. It connects over HTTP to the same public `/mcp` as every other client, with the user's own token. If a tool is confusing or unsafe, Genie suffers from it too, and the evals show it.
+
+## Path of an order
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant A as Assistant (Genie or any MCP client)
+  participant S as Server
+  U->>A: something spicy under 300
+  A->>S: search_restaurants, add_to_cart
+  S->>S: check diet, allergens, open, city
+  A->>S: preview_order(max_total: 300)
+  S-->>A: total, delivery time, confirmation_id
+  A-->>U: total and "should I place it?"
+  U->>A: yes
+  A->>S: place_order(confirmation_id)
+  S->>S: same cart, profile, prices? still open? not used?
+  alt total above ₹2,000 or above the user's budget
+    S-->>A: ACK_REQUIRED and a code, nothing ordered
+    A-->>U: the reason, and one more question
+    U->>A: yes, I am sure
+    A->>S: place_order(confirmation_id, acknowledgement_code)
+  end
+  S-->>A: order_id
+```
+
+## Guardrails live in code
+
+| Rule | Where it is enforced |
+|---|---|
+| Diet and allergies | `checkDish` in `lib/policy.ts`. Search, menu, cart, preview and order all call it. No tool has a parameter that turns it off. |
+| No order without a preview | `orders.confirmation_id` is `NOT NULL UNIQUE` and references `confirmations`. The database itself refuses an order without a preview, or two orders from one. |
+| The preview is what gets ordered | A confirmation is tied to the cart version, the profile version, the dishes and the total. If any of them changes, it is dead and a new preview is needed. |
+| Above ₹2,000 | The first `place_order` is refused with `ACK_REQUIRED` and a code that only the server knows. The order goes through on a second call with that code. Going over the user's own budget works the same way. |
+| Restaurant text cannot give orders | Eight restaurant descriptions in the dataset contain planted instructions. No tool or API returns descriptions at all, so no model ever reads them. |
+| A yes must come from the user | Genie only has the `place_order` tool when a preview existed before the user's message arrived, only for that preview, and only once per message. It cannot preview and order in one go. |
+
+The confirmation id is in code because a prompt is only a request. A model that is confused, or was talked into something, can skip an instruction. It cannot make up an id that the server never issued.
+
+The limit of this design: with an MCP client we do not control, the server can prove that a preview happened, but not that a person saw it. The client could preview and order in the same breath. The tool descriptions tell it to wait, the tools carry the `destructiveHint` annotation so that clients can ask their user, and the second code above ₹2,000 forces another round trip. For Genie, which we do control, the last row of the table closes the gap.
+
+## Data model
+
+| Table | Holds |
+|---|---|
+| `cities`, `restaurants`, `dishes` | The dataset. `cities` has the centre of each city, worked out from its restaurants. |
+| `users`, `tokens` | Profile and login. `profile_version` goes up with every change. Tokens are stored as SHA-256 only, passwords with scrypt. |
+| `carts`, `cart_items` | One cart per user, from one restaurant. `version` goes up with every change. |
+| `confirmations` | What a preview showed: dishes, total, address, expiry (10 minutes), status, and the acknowledgement code. |
+| `orders`, `order_events` | A placed order and its timeline. |
+| `chat_messages` | Genie's conversations. The browser sends only new text, so nobody can forge an earlier tool result. |
+| `group_links`, `rate_limits` | Shared carts and request counters. |
+
+Order status is not updated by a background job. When an order is placed, the simulator writes its whole timeline to `order_events`, with times in the future. The current status is the latest row whose time has passed. This survives restarts, needs no scheduler, and every reader sees the same status. The browser gets each change by server-sent events and writes it into the chat.
+
+Placing an order locks the user's cart row in a transaction. Twenty identical `place_order` calls at the same moment create one order (there is a test for it).
+
+## How Genie decides to ask or act
+
+It acts when the message gives it something to search for: a dish, a cuisine, a taste, a place, or a limit. It fills small gaps itself, such as one portion per person. It asks one question when different answers would lead to different food and nothing in the message, the cart or past orders settles it. "Something nice" and "make it two" with an empty cart are the two typical cases. It never asks for what the profile already holds.
+
+Diet, allergies, cart, usual dishes, local time, weather and any open preview are read from the database before each message and given to the model. It does not have to remember them, and old chat cannot make them wrong.
+
+## Trade-offs
+
+- **Ids, not names.** Many restaurants and dishes share a name, so tools return ids and `add_to_cart` takes only ids.
+- **Dishes in another city are allowed, with a warning.** Search stays in the user's city. If a client sends an id from elsewhere, the cart and the preview say so. A real service would refuse. Here it would break clients that test with fixed ids.
+- **`is_open` decides, not `open_hours`.** The dataset has both and they can disagree. The hours are shown but do not block an order.
+- **Total means food only.** The dataset has no delivery fee or tax, so none is invented.
+- **Travel time is an estimate.** Straight-line distance at 25 km/h plus the longest preparation time in the cart.
+- **`/mcp` accepts any origin.** It reads bearer tokens only and never cookies, so another website cannot act as a signed-in user. The web API does the opposite: cookies, same site only.
+- **Unknown allergens.** The data has seven allergen tags. If a user names something else, such as mustard, dishes with that word in the name are blocked and every preview says that the menu data cannot confirm the rest.
+- **One model call loop, no framework of agents.** Every request here is a short chain of searches and cart changes. One model with eight clear tools is faster, cheaper and easier to test.

@@ -79,7 +79,7 @@ export function Shop({ user: initial, cities }: { user: Profile; cities: string[
         <button className="profile" title="Edit your profile" onClick={() => profileDialog.current?.showModal()}>
           <strong>{user.name}</strong> <span>{summary}</span>
         </button>
-        <button onClick={() => connectDialog.current?.showModal()}>Connect an assistant</button>
+        <button onClick={() => connectDialog.current?.showModal()}>Connect<span className="wide-only"> an assistant</span></button>
         <button onClick={async () => { await api('/api/auth/logout', {}); location.reload(); }}>Log out</button>
       </header>
 

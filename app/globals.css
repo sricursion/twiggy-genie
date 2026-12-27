@@ -141,8 +141,8 @@ summary { cursor: pointer; }
 /* Menu */
 .browse { padding: 20px; display: grid; gap: 14px; max-width: 860px; margin: 0 auto; }
 .browse > button { justify-self: start; }
-.filters { grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.filters input { grid-column: span 2; }
+.filters { grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.filters input, .filters button { grid-column: span 2; }
 .browse article { display: grid; gap: 4px; }
 .browse h3 { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .dishes { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -169,6 +169,9 @@ dialog[open] { display: grid; gap: 14px; }
   .welcome { grid-template-columns: 1fr; gap: 32px; padding-top: 24px; }
   .shop { grid-template-columns: minmax(0, 1fr); }
   .shop > header { flex-wrap: wrap; padding: 8px 14px; gap: 6px; }
+  .shop > header button { padding-inline: 9px; font-size: .925rem; }
+  .shop > header .brand { font-size: 1rem; }
+  .wide-only { display: none; }
   .shop nav { margin: 0; order: 1; width: 100%; }
   .shop nav button { flex: 1; }
   .narrow { display: block; }
