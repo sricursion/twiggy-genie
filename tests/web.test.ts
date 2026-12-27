@@ -19,7 +19,7 @@ import { seedDemoUsers } from '../lib/demo';
 import { leaveOut, offerTools, saidToLeaveOut } from '../lib/gates';
 import { previewSeen } from '../lib/genie';
 import { forWeather } from '../lib/suggest';
-import { connectWith, isLive, sql, startDatabase } from './helpers';
+import { connectWith, isLive, requestToken, sql, startDatabase } from './helpers';
 
 const ORIGIN = 'http://twiggy.test';
 type Handler = (request: Request, context: { params: Promise<any> }) => Promise<Response>;
@@ -165,6 +165,16 @@ describe.skipIf(isLive)('web API', () => {
     expect((await call(disconnect, { cookie, method: 'DELETE' })).data).toEqual({ revoked: 1 });
     await expect(connectWith(token)).rejects.toThrow();
     expect((await call(readCart, { cookie })).status).toBe(200);
+  });
+
+  it('lets a test user chat, and nothing more than any other assistant', async () => {
+    const { token } = await (await requestToken({ diet: 'veg', allergens: ['peanut'] })).json();
+    const cookie = `twiggy_session=${token}`;
+    expect((await call(readChat, { cookie })).status).toBe(200);
+    expect((await call(editProfile, { cookie, method: 'PATCH', body: { allergens: [] } })).status).toBe(403);
+    expect((await call(newToken, { cookie, body: {} })).status).toBe(403);
+    expect((await call(disconnect, { cookie, method: 'DELETE' })).status).toBe(403);
+    expect((await call(readProfile, { cookie })).data.user.allergens).toEqual(['peanut']);
   });
 
   it('never loosens a profile because a field is null or empty', async () => {

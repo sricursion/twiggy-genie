@@ -58,14 +58,15 @@ export const open = (work: (request: Request, params: Params) => Promise<unknown
 /**
  * A route for a signed-in user, by session cookie or bearer token. A token made
  * for an assistant can order, but it cannot edit the profile, make more tokens or
- * use the chat. Users of /api/eval/token have no other way in, so theirs can.
+ * use the chat. Users of /api/eval/token have no other way into the chat, so
+ * theirs can chat ('test users'), and nothing more.
  */
-export const signedIn = (work: (user: Profile, request: Request, params: Params) => Promise<unknown>, { assistants = true } = {}) =>
+export const signedIn = (work: (user: Profile, request: Request, params: Params) => Promise<unknown>, { assistants = true }: { assistants?: boolean | 'test users' } = {}) =>
   open(async (request, params) => {
     const token = sessionToken(request);
     const session = token ? await userForToken(token) : null;
     if (!session) throw new ToolError('SIGN_IN', 'You are not signed in.', 'Log in or send a bearer token.', {}, 401);
-    if (!assistants && session.kind === 'mcp' && session.user.kind !== 'eval') {
+    if (session.kind === 'mcp' && !(assistants === 'test users' ? session.user.kind === 'eval' : assistants)) {
       throw new ToolError('NOT_FOR_ASSISTANTS', 'An assistant token cannot do this.', 'Ask the user to do it on the Twiggy site.', {}, 403);
     }
     await limitRate(`api:${session.user.id}`, 300, 60);

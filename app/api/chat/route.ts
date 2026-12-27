@@ -32,12 +32,12 @@ const mcpUrl = (request: Request) =>
     ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}/mcp`
     : new URL('/mcp', request.url).href;
 
-export const GET = signedIn(async (user) => ({ messages: await loadChat(user) }), { assistants: false });
+export const GET = signedIn(async (user) => ({ messages: await loadChat(user) }), { assistants: 'test users' });
 
 export const DELETE = signedIn(async (user) => {
   await (await db()).query('delete from chat_messages where user_id = $1', [user.id]);
   return { ok: true };
-}, { assistants: false });
+}, { assistants: 'test users' });
 
 // The browser sends only the new text. History comes from the database, so a
 // caller cannot forge an earlier tool result or an earlier reply.
@@ -90,4 +90,4 @@ export const POST = signedIn(async (user, request) => {
       onError: () => 'Genie could not answer just now. Your cart is safe, and you can also order from the menu.',
     }),
   });
-}, { assistants: false });
+}, { assistants: 'test users' });

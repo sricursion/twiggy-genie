@@ -173,7 +173,7 @@ export function buildServer(user: Profile): McpServer {
       max_price: typed(z.number()).optional().describe('Highest price of one dish, in rupees'),
       min_rating: typed(z.number()).optional().describe('Lowest restaurant rating, 0 to 5'),
       max_eta_minutes: typed(z.number()).optional().describe('Longest delivery time in minutes'),
-      sort_by: z.enum(['rating', 'price', 'eta']).optional().describe('Default: rating, the best rated dishes first'),
+      sort_by: z.enum(['rating', 'price', 'eta']).optional().describe('Default: rating, the best rated dishes first. Dishes above the user\'s budget always come last'),
       city: z.string().max(60).optional().describe("Default: the user's own city. Restaurants in other cities cannot deliver to the user."),
       limit: typed(z.number().int()).optional().describe('Number of restaurants, 1 to 20. Default 6'),
     }),

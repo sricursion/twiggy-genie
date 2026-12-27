@@ -147,7 +147,7 @@ curl "https://twiggy-genie-mu-sepia.vercel.app/api/restaurants?query=dosa&max_pr
 
 | Route | What it does |
 |---|---|
-| `GET /api/restaurants` | Open restaurants with matching dishes. Filters: `query`, `cuisine`, `veg_only`, `min_spice`, `max_spice`, `max_price` (one dish), `min_rating` (the restaurant), `max_eta_minutes`, `city`, `limit`, and `sort_by` with `rating` (the dish), `price` or `eta`. Any other name gets a 400. |
+| `GET /api/restaurants` | Open restaurants with matching dishes. Filters: `query`, `cuisine`, `veg_only`, `min_spice`, `max_spice`, `max_price` (one dish), `min_rating` (the restaurant), `max_eta_minutes`, `city`, `limit`, and `sort_by` with `rating` (the dish), `price` or `eta`. Dishes above the user's budget come last. Any other name gets a 400. |
 | `GET /api/restaurants/{id}/menu` | The menu, with blocked dishes and reasons |
 | `GET`, `POST`, `DELETE /api/cart` | Read, change (`dish_id`, `quantity`, `mode`) or empty the cart |
 | `POST /api/orders/preview` | Total and `confirmation_id`. Optional `max_total` |
@@ -156,7 +156,7 @@ curl "https://twiggy-genie-mu-sepia.vercel.app/api/restaurants?query=dosa&max_pr
 | `POST /api/orders/{id}/cancel`, `GET /api/orders/{id}/events` | Cancel, or follow the status as server-sent events |
 | `GET`, `PATCH /api/profile` | The profile. Only a login on the site can change it |
 | `POST /api/auth/signup`, `login`, `guest`, `logout` | Accounts |
-| `GET`, `POST`, `DELETE /api/chat` | Genie's conversation. `POST {"text": "..."}` streams the reply |
+| `GET`, `POST`, `DELETE /api/chat` | Genie's conversation. `POST {"text": "..."}` streams the reply. Works with a login or a test token |
 
 ## Run it on your computer
 
@@ -175,7 +175,7 @@ npm run dev                  # http://localhost:8081
 | `GENIE_MODEL`, `GENIE_FALLBACK_MODELS`, `GENIE_DAILY_MESSAGES` | Optional. Model, fallbacks, and a daily limit on messages (600 when deployed, half of that per visitor). |
 
 ```bash
-npm test            # 75 tests, in memory, about 10 seconds
+npm test            # 76 tests, in memory, about 10 seconds
 npm run typecheck   # both also run on GitHub for every push, with the build
 npm run eval        # real conversations with the model, needs the app running
 TWIGGY_URL=https://twiggy-genie-mu-sepia.vercel.app npm test   # the MCP tests against the deployed server
