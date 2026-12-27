@@ -6,6 +6,8 @@ Order food by saying what you feel like eating. Genie searches real menus, check
 - **MCP endpoint:** https://twiggy-genie-mu-sepia.vercel.app/mcp (Streamable HTTP, bearer token)
 - **How it is built, and why:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
+![Genie finds a dish, shows each step it took, and waits for a yes](docs/genie.jpg)
+
 ## Try it
 
 Open the live app and press **Try it as a guest**, or use a demo login:
