@@ -143,6 +143,13 @@ export function Chat({ user, orders, cart, onChange }: { user: Profile; orders: 
   // Screen readers hear each finished answer or update once, not every word as it streams in.
   const answer = messages.at(-1);
   const news = updates.filter((u) => u.after === (answer?.id ?? '')).at(-1);
+  // The server's own refusals, such as a daily limit, come as JSON. Trying again would not help there.
+  const refused = error?.message.startsWith('{') ? JSON.parse(error.message).error?.message : null;
+  // A reply that failed before its first word leaves an empty message behind.
+  const empty = error && !answer?.parts.some((p) => p.type === 'text' || isTool(p));
+  const asked = empty ? messages.at(-2) : answer;
+  const unanswered = !busy && !refused && asked?.role === 'user' ? asked : null;
+  const failed = refused ?? error?.message ?? (unanswered ? 'Genie did not answer this message. Your cart is safe.' : null);
   const spoken = news?.text ?? (answer?.role === 'assistant' ? textOf(answer) : '');
 
   return (
@@ -187,7 +194,11 @@ export function Chat({ user, orders, cart, onChange }: { user: Profile; orders: 
           );
         })}
         {status === 'submitted' && <p className="hint">Genie is thinking.</p>}
-        {error && <p className="error" role="alert">{error.message.startsWith('{') ? JSON.parse(error.message).error?.message : error.message}</p>}
+        {failed && (
+          <p className="error" role="alert">
+            {failed} {unanswered && <button type="button" className="link" onClick={() => { setMessages(messages.slice(0, messages.indexOf(unanswered))); type(textOf(unanswered)); }}>Try again</button>}
+          </p>
+        )}
         <div ref={end} />
       </div>
 

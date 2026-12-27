@@ -50,6 +50,10 @@ export const POST = signedIn(async (user, request) => {
   await limitRate('chat:all', DAILY_MESSAGES, 86_400, ENOUGH);
 
   const message: UIMessage = { id: generateId(), role: 'user', parts: [{ type: 'text', text }] };
+  // The same text sent again after it got no answer replaces the first try, so "order a dosa" does not count twice.
+  await (await db()).query(
+    `delete from chat_messages where user_id = $1 and role = 'user' and parts = $2::jsonb
+     and id = (select id from chat_messages where user_id = $1 order by created_at desc limit 1)`, [user.id, JSON.stringify(message.parts)]);
   await save(user, message);
   const messages = await loadChat(user);
   const result = await runGenie({
@@ -82,7 +86,7 @@ export const POST = signedIn(async (user, request) => {
       onEnd: async ({ responseMessage }) => {
         if (responseMessage.parts.length) await save(user, responseMessage);
       },
-      onError: () => 'Genie could not answer just now. Your cart is safe. Try again, or order from the menu.',
+      onError: () => 'Genie could not answer just now. Your cart is safe, and you can also order from the menu.',
     }),
   });
 });
