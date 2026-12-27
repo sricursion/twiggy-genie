@@ -38,6 +38,8 @@ export function Connect({ onClose }: { onClose: () => void }) {
       <h2 id="connect-title">Connect an assistant</h2>
       <p>Any MCP client can order as you. The same rules apply there: your diet, your allergies, and a preview before every order. It cannot change your profile.</p>
       <dl className="totals"><div><dt>Server</dt><dd><code>{url}</code></dd></div><div><dt>Transport</dt><dd>Streamable HTTP</dd></div></dl>
+      <p><strong>claude.ai and ChatGPT:</strong> add a custom connector with the server address above, then sign in when it asks. No token needed.</p>
+      <p><strong>Other clients</strong> use a token:</p>
       {token ? <p className="notice">Copy what you need now. The token is shown only once. Treat it like a password.</p>
         : <button className="primary" onClick={create}>Create a token</button>}
       {error && <p className="error" role="alert">{error}</p>}
@@ -47,7 +49,7 @@ export function Connect({ onClose }: { onClose: () => void }) {
           <pre>{text}</pre>
         </div>
       ))}
-      <p className="hint" role="status">{cut || 'Lost a token, or done with an assistant? This stops every token you have made.'}</p>
+      <p className="hint" role="status">{cut || 'Lost a token, or done with an assistant? This cuts off every assistant you have connected.'}</p>
       <div className="actions"><button onClick={onClose}>Close</button><button onClick={disconnect}>Disconnect all assistants</button></div>
     </>
   );

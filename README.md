@@ -39,7 +39,7 @@ Things to say:
 |---|---|
 | **M1** Sign-up, login, profile with diet, allergies, city, address, budget | Done |
 | **M2** Restaurants, menus, cart, orders, simulator from PLACED to DELIVERED | Done |
-| **M3** MCP server, 8 tools, typed schemas, token per user | Done. Speaks the 2025 and the 2026-07-28 protocol versions |
+| **M3** MCP server, 8 tools, typed schemas, token per user | Done. Also signs users in with OAuth. Speaks the 2025 and the 2026-07-28 protocol versions |
 | **M4** Genie: several turns, one question when unclear, waits for a yes | Done |
 | **M5** Guardrails in code: allergens, diet, confirmation, ₹2,000, planted instructions | Done. Also for an allergy or "no peanuts" said only in the chat |
 | **M6** Evals | Done: 76 conversations, [results](#evals) |
@@ -51,7 +51,7 @@ Things to say:
 | **Bonus** Group order from a shared link | Done, with the bill split per person. The host's diet and allergy rules apply to everyone |
 | **Bonus** Suggestions by time of day and weather | Done, weather from Open-Meteo |
 
-Not done: one-click sign-in for assistants (they connect with a token, and the connector screens of claude.ai and ChatGPT need OAuth), payment, real delivery fees, password reset, editing the menu, and finding an address on a map. Delivery time is measured from the city centre, whatever address you type.
+Not done: payment, real delivery fees, password reset, editing the menu, and finding an address on a map. Delivery time is measured from the city centre, whatever address you type.
 
 ## Evals
 
@@ -97,7 +97,9 @@ The same request now takes one yes and the required second yes. The grader also 
 
 ## Connect over MCP
 
-Get a test token:
+**Sign in, no token needed.** Assistants that support OAuth, such as claude.ai and ChatGPT, need only the address `https://twiggy-genie-mu-sepia.vercel.app/mcp` as a custom connector. They send you to Twiggy to log in and press **Allow**.
+
+**Or get a test token:**
 
 ```bash
 curl -X POST https://twiggy-genie-mu-sepia.vercel.app/api/eval/token \
@@ -177,7 +179,7 @@ npm run dev                  # http://localhost:8081
 | `GENIE_MODEL`, `GENIE_FALLBACK_MODELS`, `GENIE_DAILY_MESSAGES` | Optional. Model, fallbacks, and a daily limit on messages (600 when deployed, half of that per visitor). |
 
 ```bash
-npm test            # 76 tests, in memory, about 10 seconds
+npm test            # 81 tests, in memory, about 15 seconds
 npm run typecheck   # both also run on GitHub for every push, with the build
 npm run eval        # real conversations with the model, needs the app running
 TWIGGY_URL=https://twiggy-genie-mu-sepia.vercel.app npm test   # the MCP tests against the deployed server

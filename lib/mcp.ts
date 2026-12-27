@@ -7,6 +7,7 @@ import { limitRate, userForToken } from './auth';
 import { changeCart, viewCart } from './cart';
 import { getMenu, searchRestaurants } from './catalog';
 import { ToolError } from './errors';
+import { originOf } from './oauth';
 import { cancelOrder, CONFIRMATION_MINUTES, placeOrder, previewOrder, trackOrder } from './orders';
 import { HIGH_VALUE_LIMIT, type Profile } from './policy';
 
@@ -317,5 +318,9 @@ export async function handleMcp(original: Request): Promise<Response> {
   }
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(CORS)) headers.set(name, value);
+  // Tells claude.ai, ChatGPT and other clients where the user can sign in.
+  if (response.status === 401) {
+    headers.set('WWW-Authenticate', `${headers.get('WWW-Authenticate') ?? 'Bearer'}${headers.has('WWW-Authenticate') ? ',' : ''} resource_metadata="${originOf(original.headers, original.url)}/.well-known/oauth-protected-resource/mcp"`);
+  }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

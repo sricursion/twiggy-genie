@@ -70,6 +70,7 @@ legend, .field { font-weight: 500; font-size: .95rem; padding: 0; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 
 /* Signed out */
+.consent { max-width: 480px; margin: 0 auto; padding: 12vh 24px 40px; display: grid; gap: 14px; }
 .welcome { max-width: 1040px; margin: 0 auto; padding: 8vh 24px 40px; display: grid; grid-template-columns: 1.15fr 1fr; gap: 64px; align-items: start; }
 .welcome > section:first-child { display: grid; gap: 16px; justify-items: start; }
 .welcome h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); margin-top: 4vh; }

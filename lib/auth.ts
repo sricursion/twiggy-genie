@@ -145,6 +145,7 @@ export async function revokeToken(token: string): Promise<void> {
 
 /** Cuts off every assistant this user has connected. */
 export async function revokeAssistants(userId: string): Promise<number> {
+  await (await db()).query('delete from oauth_codes where user_id = $1', [userId]);
   return (await (await db()).query(`delete from tokens where user_id = $1 and kind = 'mcp' returning 1`, [userId])).length;
 }
 

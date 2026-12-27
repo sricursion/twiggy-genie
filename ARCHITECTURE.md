@@ -105,6 +105,7 @@ Diet, allergies, cart, usual dishes, local time, weather and any open preview ar
 - **`is_open` decides, not `open_hours`.** The dataset has both and they can disagree. The hours are shown but do not block an order.
 - **Total means food only.** The dataset has no delivery fee or tax, so none is invented.
 - **Travel time is an estimate.** Straight-line distance at 25 km/h plus the longest preparation time in the cart.
+- **Two ways in, one kind of token.** Scripts paste a bearer token. Assistants such as claude.ai sign the user in with OAuth ([`lib/oauth.ts`](lib/oauth.ts)): they register themselves, PKCE is required, codes work once for five minutes, and the browser only returns to an address the client registered. Either way the result is the same limited token, which can order but not edit the profile, so the rules above did not need a second version. There are no refresh tokens: after 120 days the user signs in again.
 - **`/mcp` accepts any origin.** It reads bearer tokens only and never cookies, so another website cannot act as a signed-in user. The web API does the opposite: cookies, same site only.
 - **Unknown allergens.** The data has seven allergen tags. If a user names something else, such as mustard, dishes with that word in the name are blocked and every preview says that the menu data cannot confirm the rest.
 - **Two protocol versions.** `/mcp` answers the 2025 handshake that most clients still use and the stateless 2026-07-28 version. The tests place a full order with each.

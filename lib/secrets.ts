@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 const derive = promisify(scrypt) as (password: string, salt: Buffer, length: number) => Promise<Buffer>;
 
 export const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+export const sha256Base64url = (value: string) => createHash('sha256').update(value).digest('base64url');
 
 export const randomId = (prefix: string, bytes: number) =>
   prefix + randomBytes(bytes).toString('base64url');

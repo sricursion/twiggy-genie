@@ -148,5 +148,22 @@ create table if not exists rate_limits (
   hits         int not null,
   primary key (key, window_start)
 );
+-- Assistants that sign in with OAuth, and the short-lived codes they trade for a token.
+create table if not exists oauth_clients (
+  id            text primary key,
+  name          text not null,
+  redirect_uris text[] not null,
+  created_at    timestamptz not null default now()
+);
+create table if not exists oauth_codes (
+  code_hash    text primary key,
+  client_id    text not null references oauth_clients(id) on delete cascade,
+  user_id      uuid not null references users(id) on delete cascade,
+  redirect_uri text not null,
+  challenge    text not null,
+  expires_at   timestamptz not null
+);
+delete from oauth_codes where expires_at < now();
+
 -- Old counters are of no use.
 delete from rate_limits where window_start < now() - interval '2 days';
