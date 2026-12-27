@@ -29,6 +29,7 @@ const dish = z.looseObject({
   prep_minutes: z.number(),
   eta_minutes: z.number().nullable().describe('Cooking plus travel time to the user'),
   over_budget: z.boolean().optional(),
+  breaks_limits: z.array(z.string()).optional().describe('Filters this dish does not meet. Tell the user before adding it'),
 });
 const restaurant = z.looseObject({
   restaurant_id: z.string(),
@@ -48,7 +49,8 @@ const searchOutput = z.looseObject({
   restaurants: matches,
   total_matching_dishes: z.number(),
   message: z.string().optional(),
-  alternatives: matches.optional(),
+  alternatives: matches.optional().describe('Other dishes within every limit'),
+  outside_limits: matches.optional().describe('Only when nothing at all is within the limits'),
   relax_one_filter: z.array(z.looseObject({ drop: z.string(), matches: z.number(), best: dish })).optional(),
   hidden_for_your_safety: z.looseObject({ examples: z.array(z.string()) }).optional(),
 });
@@ -152,7 +154,7 @@ export function buildServer(user: Profile): McpServer {
 
   server.registerTool('search_restaurants', {
     title: 'Search restaurants and dishes',
-    description: `Find restaurants in the user's city together with the dishes that match. Only dishes the user can eat are listed, only open restaurants are listed, and delivery time is already worked out. All filters can be combined in one call. "Spicy" usually means min_spice 3. When nothing fits, the result says which single filter is in the way and offers alternatives.`,
+    description: `Find restaurants in the user's city together with the dishes that match. Only dishes the user can eat are listed, only open restaurants are listed, and delivery time is already worked out. All filters can be combined in one call. "Spicy" usually means min_spice 3. When nothing fits, the result says which single filter is in the way and offers alternatives within the limits, or, if there are none, dishes in outside_limits with the limits each one breaks.`,
     inputSchema: z.object({
       query: z.string().max(100).optional().describe('Dish, cuisine or restaurant name, for example "chicken biryani". Use the other fields for spice, price and time. Diet and allergies are applied by themselves.'),
       cuisine: z.string().max(60).optional().describe('South Indian, North Indian, Chinese, Street Food, Healthy, Seafood, Biryani or Desserts'),

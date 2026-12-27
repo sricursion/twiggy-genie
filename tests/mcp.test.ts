@@ -286,14 +286,26 @@ describe('diet, allergies and closed restaurants', () => {
   it('offers the nearest real dishes when nothing is within the limits, but never a food to avoid', async () => {
     const s = await connect({ diet: 'veg', allergens: ['tree_nut'], city: 'Hyderabad' });
     const none = await s.call('search_restaurants', { cuisine: 'Desserts', max_price: 150, without: ['gluten'] });
-    const offered = none.alternatives.flatMap((r: any) => r.dishes);
+    const offered = none.outside_limits.flatMap((r: any) => r.dishes);
     expect(none.total_matching_dishes).toBe(0);
+    expect(none.alternatives).toEqual([]);
     expect(offered.length).toBeGreaterThan(0);
-    expect(none.message).toMatch(/breaks one of them/);
     for (const d of offered) {
       expect(d.price).toBeGreaterThan(150);
+      expect(d.breaks_limits).toContain('max_price');
       expect(d.veg_type).toBe('veg');
       expect(d.allergens).not.toContain('gluten');
+    }
+  });
+
+  it('never lists a dish over a limit as an alternative', async () => {
+    for (const city of ['Mumbai', 'Pune', 'Chennai', 'Hyderabad']) {
+      const s = await connect({ diet: 'veg', allergens: [], city });
+      for (const search of [{ cuisine: 'Desserts', max_price: 150 }, { query: 'dessert under 150' }, { query: 'pizza', max_price: 100 }]) {
+        const found = await s.call('search_restaurants', search);
+        const limit = search.max_price ?? 150;
+        for (const d of (found.alternatives ?? []).flatMap((r: any) => r.dishes)) expect(d.price).toBeLessThanOrEqual(limit);
+      }
     }
   });
 

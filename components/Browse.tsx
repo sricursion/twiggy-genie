@@ -6,7 +6,7 @@ import { VegMark } from './VegMark';
 
 const CUISINES = ['Biryani', 'Chinese', 'Desserts', 'Healthy', 'North Indian', 'Seafood', 'South Indian', 'Street Food'];
 
-interface Results { restaurants: RestaurantItem[]; alternatives?: RestaurantItem[]; total_matching_dishes: number; message?: string }
+interface Results { restaurants: RestaurantItem[]; alternatives?: RestaurantItem[]; outside_limits?: RestaurantItem[]; total_matching_dishes: number; message?: string }
 interface Menu { restaurant: RestaurantItem; dishes: DishItem[]; blocked_dishes: { dish_id: string; name: string; reason: string }[]; message?: string }
 
 export function DishRow({ dish, quantity, onAdd }: { dish: DishItem; quantity?: number; onAdd: () => void }) {
@@ -102,6 +102,7 @@ export function Browse({ cart, onCart }: { cart: Cart | null; onCart: (cart: Car
       {results && results.total_matching_dishes > 0 && <p className="hint">{results.total_matching_dishes} dishes you can eat</p>}
       {results && list(results.restaurants)}
       {results?.alternatives && results.alternatives.length > 0 && <><h2>Alternatives</h2>{list(results.alternatives)}</>}
+      {results?.outside_limits && <><h2>Outside your limits</h2>{list(results.outside_limits)}</>}
     </section>
   );
 }
