@@ -1,4 +1,4 @@
--- Safe to run on every deploy: everything is "if not exists".
+-- Safe to run on every deploy: tables are created only if they do not exist.
 
 create table if not exists cities (
   name text primary key,
@@ -148,3 +148,5 @@ create table if not exists rate_limits (
   hits         int not null,
   primary key (key, window_start)
 );
+-- Old counters are of no use.
+delete from rate_limits where window_start < now() - interval '2 days';

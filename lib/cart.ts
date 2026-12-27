@@ -214,6 +214,21 @@ export async function changeCart(user: Profile, change: CartChange) {
   });
 }
 
+/** Takes out what the user may no longer eat, after a new allergy or a stricter diet. Returns the names. */
+export async function dropBlocked(user: Profile): Promise<string[]> {
+  return (await db()).tx(async (q) => {
+    await lockCart(q, user.id);
+    const { blocked } = await readCart(q, await reloadUser(q, user.id));
+    if (!blocked.length) return [];
+    await q.query('delete from cart_items where user_id = $1 and dish_id = any($2)', [user.id, blocked.map((b) => b.line.dish_id)]);
+    await q.query(
+      `update carts set version = version + 1,
+         restaurant_id = case when exists (select 1 from cart_items where user_id = $1) then restaurant_id end
+       where user_id = $1`, [user.id]);
+    return blocked.map((b) => b.line.name);
+  });
+}
+
 export async function clearCart(user: Profile) {
   await (await db()).tx(async (q) => {
     await lockCart(q, user.id);
