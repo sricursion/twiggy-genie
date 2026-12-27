@@ -6,10 +6,9 @@ import './globals.css';
 // Hind covers Latin and Devanagari, so Hindi replies look right too.
 const hind = Hind({ subsets: ['latin', 'devanagari'], weight: ['400', '500', '600'], display: 'swap' });
 
-export const metadata: Metadata = {
-  title: 'Twiggy Genie',
-  description: 'Order food by chatting, or connect your own AI assistant to Twiggy over MCP.',
-};
+const title = 'Twiggy Genie';
+const description = 'Order food by chatting, or connect your own AI assistant to Twiggy over MCP.';
+export const metadata: Metadata = { title, description, openGraph: { title, description } };
 export const viewport: Viewport = { themeColor: '#ffffff' };
 
 export default function Layout({ children }: { children: ReactNode }) {

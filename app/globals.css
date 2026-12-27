@@ -122,9 +122,9 @@ legend, .field { font-weight: 500; font-size: .95rem; padding: 0; }
 /* Cart and orders */
 .shop aside .card { display: grid; gap: 10px; }
 .lines { display: grid; gap: 10px; }
-.lines li { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: start; }
-.lines .price { min-width: 3.4em; text-align: right; }
-.stepper { display: inline-flex; align-items: center; }
+.lines li { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 8px; align-items: start; }
+.lines .price { grid-area: 1 / 3; min-width: 3.4em; text-align: right; }
+.stepper { grid-area: 2 / 2; justify-self: start; display: inline-flex; align-items: center; }
 .stepper button { padding: 0 9px; }
 .stepper output { min-width: 2em; text-align: center; font-variant-numeric: tabular-nums; }
 .totals { display: grid; gap: 3px; }
