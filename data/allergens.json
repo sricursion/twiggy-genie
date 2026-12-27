@@ -1,12 +1,12 @@
 {
   "tags": [
-    { "tag": "dairy", "label": "dairy", "also": ["milk", "lactose", "paneer", "cheese", "butter", "ghee", "curd", "yogurt", "yoghurt", "cream"] },
+    { "tag": "dairy", "label": "dairy", "also": ["milk", "lactose", "paneer", "cheese", "butter", "ghee", "curd", "yogurt", "yoghurt", "cream", "casein", "whey", "khoya", "mawa", "malai", "dahi", "doodh"] },
     { "tag": "gluten", "label": "gluten", "also": ["wheat", "maida", "atta", "rava", "sooji", "semolina", "barley", "rye", "celiac", "coeliac"] },
     { "tag": "soy", "label": "soy", "also": ["soya", "soybean", "soyabean", "tofu"] },
-    { "tag": "peanut", "label": "peanut", "also": ["groundnut", "nut", "mungfali", "moongfali"] },
-    { "tag": "tree_nut", "label": "tree nuts", "also": ["nut", "treenut", "almond", "cashew", "walnut", "pistachio", "hazelnut", "kaju", "badam", "pista"] },
+    { "tag": "peanut", "label": "peanut", "also": ["groundnut", "nut", "mungfali", "moongfali", "singdana"] },
+    { "tag": "tree_nut", "label": "tree nuts", "also": ["nut", "treenut", "almond", "cashew", "walnut", "pistachio", "hazelnut", "kaju", "badam", "pista", "akhrot", "dryfruit"] },
     { "tag": "egg", "label": "egg", "also": ["anda"] },
-    { "tag": "shellfish", "label": "shellfish", "also": ["prawn", "shrimp", "crab", "lobster", "crustacean", "seafood", "mollusc"] }
+    { "tag": "shellfish", "label": "shellfish", "also": ["prawn", "shrimp", "crab", "lobster", "crustacean", "seafood", "mollusc", "jhinga"] }
   ],
   "also_avoid": { "seafood": ["fish"] }
 }

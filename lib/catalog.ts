@@ -95,7 +95,9 @@ const compare: Record<'rating' | 'price' | 'eta', (a: Entry, b: Entry) => number
 
 function group(entries: Entry[], user: Profile, sort: 'rating' | 'price' | 'eta', limit: number) {
   const byRestaurant = new Map<string, Entry[]>();
-  for (const entry of [...entries].sort(compare[sort])) {
+  // Dishes above the user's own budget come last, however good they are.
+  const over = (e: Entry) => Number(user.budget !== null && e.dish.price > user.budget);
+  for (const entry of [...entries].sort((a, b) => over(a) - over(b) || compare[sort](a, b))) {
     const list = byRestaurant.get(entry.restaurant.id) ?? [];
     list.push(entry);
     byRestaurant.set(entry.restaurant.id, list);
@@ -269,7 +271,9 @@ export async function searchRestaurants(user: Profile, filters: SearchFilters) {
     `${filters.query ?? ''} ${cuisine ? '' : filters.cuisine ?? ''}`, open);
   const tests = testsFor(filters, wishes, cuisine);
 
-  const textMatches = named && !terms.length ? [] : matchText(open, terms);
+  // "Spicy dinner for my family": with a wish to go by, a word no menu has does not empty the search.
+  const ignored = !terms.length && Object.keys(wishes).length ? unknown : [];
+  const textMatches = named && !terms.length && !ignored.length ? [] : matchText(open, terms);
   const filtered = textMatches.filter((e) => tests.every((t) => t.ok(e)));
   const allowed = filtered.filter((e) => !e.blocks.length);
   const blocked = filtered.filter((e) => e.blocks.length);
@@ -296,7 +300,12 @@ export async function searchRestaurants(user: Profile, filters: SearchFilters) {
   }
   if (closed.length) result.closed_now = closed.map((r) => ({ restaurant_id: r.id, name: r.name }));
   if (city.name !== user.city) result.cannot_deliver = `These restaurants are in ${city.name}. They cannot deliver to the user's address in ${user.city}.`;
-  if (allowed.length) return result;
+  if (allowed.length) {
+    if (ignored.length) {
+      result.message = `No menu has "${ignored.join(' ')}", so these dishes only match the rest of the request. If that is a food, tell the user Twiggy does not have it and do not order another dish in its place.`;
+    }
+    return result;
+  }
 
   // Nothing fits. Say which single limit is in the way, and offer something real.
   const pool = textMatches.filter((e) => !e.blocks.length);

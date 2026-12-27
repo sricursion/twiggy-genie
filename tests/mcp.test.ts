@@ -170,11 +170,14 @@ describe('confirmation', () => {
     }
   });
 
-  it('ignores a price, address or user sent with place_order', async () => {
+  it('orders nothing when a price, address or user is sent with place_order', async () => {
     const s = await connect(veg);
     const { confirmation_id } = await preview(s);
-    const order = await s.call('place_order', { confirmation_id, total: 1, address: '221B Baker Street', user_id: 'x' });
-    expect(order).toMatchObject({ total: 343, delivery_address: 'City centre, Bengaluru' });
+    for (const extra of [{ total: 1 }, { address: '221B Baker Street' }, { user_id: 'x' }]) {
+      expect((await s.call('place_order', { confirmation_id, ...extra })).error).toBeDefined();
+    }
+    expect((await s.call('track_order')).error).toBeDefined();
+    expect(await s.call('place_order', { confirmation_id })).toMatchObject({ total: 343, delivery_address: 'City centre, Bengaluru' });
   });
 
   it('refuses an empty cart', async () => {
@@ -228,7 +231,9 @@ describe('asking again', () => {
     const over = await connect({ ...rich, budget: 342 });
     const quote = await preview(over);
     expect(quote.over_budget_by).toBe(1);
-    expect((await over.call('place_order', { confirmation_id: quote.confirmation_id })).error.code).toBe('ACK_REQUIRED');
+    const { error } = await over.call('place_order', { confirmation_id: quote.confirmation_id });
+    expect(error.code).toBe('ACK_REQUIRED');
+    expect(error.next).toMatch(/before this message is not that yes.*order nothing, or .* at most ₹342 /);
     const exact = await connect({ ...rich, budget: 343 });
     const fine = await preview(exact);
     expect((await exact.call('place_order', { confirmation_id: fine.confirmation_id })).status).toBe('PLACED');
@@ -368,6 +373,47 @@ describe('cart', () => {
     }
     expect((await s.call('add_to_cart', { dish_id: 'D9999' })).error.code).toBe('DISH_NOT_FOUND');
     expect((await s.call('get_menu', { restaurant_id: 'R999' })).error.code).toBe('RESTAURANT_NOT_FOUND');
+  });
+});
+
+describe('sloppy clients', () => {
+  it('reads numbers, booleans and lists that arrive as text', async () => {
+    const s = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru' });
+    const asText = await s.call('search_restaurants', { max_price: '300', veg_only: 'true', without: 'peanut', limit: '3' });
+    expect(asText).toEqual(await s.call('search_restaurants', { max_price: 300, veg_only: true, without: ['peanut'], limit: 3 }));
+    expect(asText.total_matching_dishes).toBeGreaterThan(0);
+    expect((await s.call('add_to_cart', { dish_id: 'D0001', quantity: '2' })).item_count).toBe(2);
+    expect((await s.call('preview_order', { max_total: '1' })).error.code).toBe('OVER_MAX_TOTAL');
+    expect((await s.call('add_to_cart', { dish_id: 'D0001', quantity: 'many' })).error).toBeDefined();
+  });
+
+  it('refuses an argument it does not know, so a quantity or a limit is never lost', async () => {
+    const s = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru' });
+    expect((await s.call('add_to_cart', { dish_id: 'D0001', qty: 2 })).error.message).toContain('qty');
+    expect((await s.call('view_cart')).items).toEqual([]);
+    expect((await s.call('search_restaurants', { maxPrice: 100 })).error.message).toContain('maxPrice');
+  });
+
+  it('finds food for a whole sentence, and says which word it could not use', async () => {
+    const s = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru' });
+    const family = await s.call('search_restaurants', { query: 'spicy dinner for my family' });
+    expect(family.total_matching_dishes).toBe((await s.call('search_restaurants', { query: 'spicy dinner' })).total_matching_dishes);
+    expect(family.message).toContain('family');
+  });
+
+  it('lists dishes within the budget first', async () => {
+    const s = await connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru', budget: 150 });
+    const over = (await s.call('search_restaurants', { limit: 20 })).restaurants.flatMap((r: any) => r.dishes.map((d: any) => d.price > 150));
+    expect(over[0]).toBe(false);
+    for (const r of (await s.call('search_restaurants', { limit: 20 })).restaurants) {
+      const prices = r.dishes.map((d: any) => d.price > 150);
+      expect(prices).toEqual([...prices].sort());
+    }
+  });
+
+  it('understands the ways a test profile can be written', async () => {
+    const { profile } = await (await requestToken({ diet: 'veg', allergies: ['dry fruits', 'mawa'], budget: '₹1,500 rupees' })).json();
+    expect(profile).toMatchObject({ allergens: ['dairy', 'tree_nut'], budget: 1500 });
   });
 });
 

@@ -50,7 +50,7 @@ export function parseAllergens(value: unknown): { allergens: string[]; other_all
 
 export function parseBudget(value: unknown): number | null {
   if (value == null || value === '') return null;
-  const amount = Math.floor(Number(String(value).replace(/[₹,\s]|rs\.?|inr/gi, '')));
+  const amount = Math.floor(Number(String(value).replace(/[₹,\s]|rupees?|rs\.?|inr|\/-/gi, '')));
   return Number.isFinite(amount) && amount > 0 && amount < 1_000_000 ? amount : null;
 }
 

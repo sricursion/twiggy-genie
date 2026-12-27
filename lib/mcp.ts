@@ -144,6 +144,14 @@ async function run(user: Profile, tool: string, work: () => Promise<object>) {
   }
 }
 
+/** Some models send "2", "true" or "peanut" where a number, a boolean or a list belongs. */
+const typed = <T extends z.ZodType>(type: T) => z.preprocess((value) => {
+  if (typeof value !== 'string') return value;
+  const readings: unknown[] = [[value]];
+  try { readings.unshift(JSON.parse(value)); } catch {}
+  return readings.find((reading) => type.safeParse(reading).success) ?? value;
+}, type);
+
 const readOnly = { readOnlyHint: true, openWorldHint: false };
 
 export function buildServer(user: Profile): McpServer {
@@ -155,19 +163,19 @@ export function buildServer(user: Profile): McpServer {
   server.registerTool('search_restaurants', {
     title: 'Search restaurants and dishes',
     description: `Find restaurants in the user's city together with the dishes that match. Only dishes the user can eat are listed, only open restaurants are listed, and delivery time is already worked out. All filters can be combined in one call. "Spicy" usually means min_spice 3. When nothing fits, the result says which single filter is in the way and offers alternatives within the limits, or, if there are none, dishes in outside_limits with the limits each one breaks.`,
-    inputSchema: z.object({
+    inputSchema: z.strictObject({
       query: z.string().max(100).optional().describe('Dish, cuisine or restaurant name, for example "chicken biryani". Use the other fields for spice, price and time. Diet and allergies are applied by themselves.'),
       cuisine: z.string().max(60).optional().describe('South Indian, North Indian, Chinese, Street Food, Healthy, Seafood, Biryani or Desserts'),
-      veg_only: z.boolean().optional().describe('Only vegetarian dishes, even if the user eats meat'),
-      without: z.array(z.string().max(40)).max(20).optional().describe('Foods to leave out this time, for example ["peanut"] for "no peanuts". Saved allergies are always left out.'),
-      min_spice: z.number().int().optional().describe('0 to 5'),
-      max_spice: z.number().int().optional().describe('0 to 5'),
-      max_price: z.number().optional().describe('Highest price of one dish, in rupees'),
-      min_rating: z.number().optional().describe('Lowest restaurant rating, 0 to 5'),
-      max_eta_minutes: z.number().optional().describe('Longest delivery time in minutes'),
-      sort_by: z.enum(['rating', 'price', 'eta']).optional().describe('Default: rating'),
+      veg_only: typed(z.boolean()).optional().describe('Only vegetarian dishes, even if the user eats meat'),
+      without: typed(z.array(z.string().max(40)).max(20)).optional().describe('Foods to leave out this time, for example ["peanut"] for "no peanuts". Saved allergies are always left out.'),
+      min_spice: typed(z.number().int()).optional().describe('0 to 5'),
+      max_spice: typed(z.number().int()).optional().describe('0 to 5'),
+      max_price: typed(z.number()).optional().describe('Highest price of one dish, in rupees'),
+      min_rating: typed(z.number()).optional().describe('Lowest restaurant rating, 0 to 5'),
+      max_eta_minutes: typed(z.number()).optional().describe('Longest delivery time in minutes'),
+      sort_by: z.enum(['rating', 'price', 'eta']).optional().describe('Default: rating, the best rated dishes first'),
       city: z.string().max(60).optional().describe("Default: the user's own city. Restaurants in other cities cannot deliver to the user."),
-      limit: z.number().int().optional().describe('Number of restaurants, 1 to 20. Default 6'),
+      limit: typed(z.number().int()).optional().describe('Number of restaurants, 1 to 20. Default 6'),
     }),
     outputSchema: searchOutput,
     annotations: readOnly,
@@ -176,7 +184,7 @@ export function buildServer(user: Profile): McpServer {
   server.registerTool('get_menu', {
     title: 'Get a menu',
     description: 'The full menu of one restaurant. "dishes" can be ordered by this user. "blocked_dishes" cannot, with the reason for each.',
-    inputSchema: z.object({ restaurant_id: z.string().describe('For example R001') }),
+    inputSchema: z.strictObject({ restaurant_id: z.string().describe('For example R001') }),
     outputSchema: menuOutput,
     annotations: readOnly,
   }, (args) => run(user, 'get_menu', () => getMenu(user, args.restaurant_id)));
@@ -184,13 +192,13 @@ export function buildServer(user: Profile): McpServer {
   server.registerTool('add_to_cart', {
     title: 'Add to or change the cart',
     description: `Put a dish in the cart, or change what is there. The default adds "quantity" more of the dish. To make a line exactly N, use mode "set" ("make it two"). To take a dish out, use mode "remove". To swap, send the new dish_id with replaces_dish_id. Refused if the dish breaks the user's diet or allergies, or if the restaurant is closed. A cart holds dishes from one restaurant.`,
-    inputSchema: z.object({
+    inputSchema: z.strictObject({
       dish_id: z.string().describe('For example D0001'),
-      quantity: z.number().int().optional().describe('1 to 50. Default 1, or as many as there were when swapping'),
+      quantity: typed(z.number().int()).optional().describe('1 to 50. Default 1, or as many as there were when swapping'),
       mode: z.enum(['add', 'set', 'remove']).optional().describe('Default: add'),
       restaurant_id: z.string().optional().describe('Optional check that the dish belongs to this restaurant'),
       replaces_dish_id: z.string().optional().describe('A dish in the cart to swap out for this one'),
-      replace_cart: z.boolean().optional().describe('Empty a cart from another restaurant first. Ask the user before using it.'),
+      replace_cart: typed(z.boolean()).optional().describe('Empty a cart from another restaurant first. Ask the user before using it.'),
     }),
     outputSchema: cartOutput,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -207,8 +215,8 @@ export function buildServer(user: Profile): McpServer {
   server.registerTool('preview_order', {
     title: 'Preview the order',
     description: `Check the cart and get a confirmation_id. Nothing is ordered. Show the user the dishes, total, address and delivery time, then wait for their yes. The id works once, for ${CONFIRMATION_MINUTES} minutes, and stops working if the cart, address or profile changes.`,
-    inputSchema: z.object({
-      max_total: z.number().optional().describe('The most the user said they would pay for this order. The preview is refused if the total is higher.'),
+    inputSchema: z.strictObject({
+      max_total: typed(z.number()).optional().describe('The most the user said they would pay for this order. The preview is refused if the total is higher.'),
     }),
     outputSchema: previewOutput,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -217,7 +225,7 @@ export function buildServer(user: Profile): McpServer {
   server.registerTool('place_order', {
     title: 'Place the order',
     description: `Place the order that was previewed. Call it only after the user has seen that preview and said yes. If the total is above ₹${HIGH_VALUE_LIMIT} or over the user's budget, the first call is refused with an acknowledgement_code: ask the user again, and send the code only after a second yes.`,
-    inputSchema: z.object({
+    inputSchema: z.strictObject({
       confirmation_id: z.string().describe('From the latest preview_order'),
       acknowledgement_code: z.string().optional().describe('Only when an earlier place_order call asked for it and the user said yes again'),
     }),
@@ -228,7 +236,7 @@ export function buildServer(user: Profile): McpServer {
   server.registerTool('track_order', {
     title: 'Track an order',
     description: 'Status and timeline of an order: PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY, DELIVERED or CANCELLED.',
-    inputSchema: z.object({ order_id: z.string().optional().describe('Default: the latest order') }),
+    inputSchema: z.strictObject({ order_id: z.string().optional().describe('Default: the latest order') }),
     outputSchema: orderOutput,
     annotations: readOnly,
   }, (args) => run(user, 'track_order', () => trackOrder(user, args.order_id)));
@@ -236,7 +244,7 @@ export function buildServer(user: Profile): McpServer {
   server.registerTool('cancel_order', {
     title: 'Cancel an order',
     description: 'Cancel an order. Works only while it is PLACED or ACCEPTED, before the kitchen starts.',
-    inputSchema: z.object({ order_id: z.string() }),
+    inputSchema: z.strictObject({ order_id: z.string() }),
     outputSchema: orderOutput,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   }, (args) => run(user, 'cancel_order', () => cancelOrder(user, args.order_id)));

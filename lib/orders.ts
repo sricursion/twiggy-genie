@@ -139,8 +139,12 @@ export async function placeOrder(user: Profile, input: { confirmation_id: string
       if (!given || given !== quote.ack_code) {
         const code = quote.ack_code ?? shortCode(6);
         await q.query('update confirmations set ack_code = $2 where id = $1', [id, code]);
+        const portions = (quote.lines as { quantity: number }[]).reduce((sum, line) => sum + line.quantity, 0);
+        const cheaper = user.budget !== null && quote.total > user.budget
+          ? `, or change the cart to fit the budget: at most ₹${Math.floor(user.budget / portions)} for each of the ${portions}` : '';
         return new ToolError('ACK_REQUIRED', `No order was placed yet, because ${reasons.join(' and ')}.`,
-          'Tell the user this and ask again. Only after a second yes, call place_order with the same confirmation_id and this acknowledgement_code.',
+          'Tell the user this and ask again. Only after a second yes, call place_order with the same confirmation_id and this acknowledgement_code. '
+          + `Anything they agreed to before this message is not that yes. If they cannot answer now, order nothing${cheaper}.`,
           { acknowledgement_code: code, total: quote.total, reasons });
       }
     }

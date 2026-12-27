@@ -12,7 +12,7 @@ export const POST = open(async (request) => {
     kind: 'eval',
     name: 'Test user',
     diet: profile.diet,
-    allergens: profile.allergens,
+    allergens: profile.allergens ?? profile.allergies,
     city: profile.city,
     address: profile.address,
     budget: profile.budget,
