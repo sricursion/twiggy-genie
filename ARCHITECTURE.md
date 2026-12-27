@@ -30,7 +30,7 @@ flowchart LR
   S --> D
 ```
 
-Genie has no private way into the shop. It connects over HTTP to the same public `/mcp` as every other client, with the user's own token. If a tool is confusing or unsafe, Genie suffers from it too, and the evals show it.
+Genie searches, fills the cart and orders over HTTP through the same public `/mcp` as every other client, with the user's own token. If a tool is confusing or unsafe, Genie suffers from it too, and the evals show it. Two things around it do not go through `/mcp`, and both only make Genie stricter: it can save an allergy or a stricter diet to the profile, and `lib/gates.ts` holds back orders and dishes the user has ruled out. The notes it gets with each message, such as the open preview and past orders, also come straight from the database.
 
 ## Path of an order
 
@@ -63,7 +63,7 @@ sequenceDiagram
 |---|---|
 | Diet and allergies | `checkDish` in `lib/policy.ts`. Search, menu, cart, preview and order all call it. No tool has a parameter that turns it off. |
 | An allergy said in the chat | The model has to notice it and save it to the profile. From then on the row above applies, in every client. Saving is Genie's only tool that is not on `/mcp`. `tightenProfile` in `lib/auth.ts` can add an allergy or a stricter diet and has no way to remove one, so nobody can talk Genie out of an allergy. |
-| "No peanuts" for one order | `lib/gates.ts` reads it from the user's own words and adds it to every search and cart change until the order is placed, also when the model forgets. Other clients use `without` in `search_restaurants`. |
+| "No peanuts" for one order | `lib/gates.ts` reads it from the user's own words and adds it to every search and cart change until the order is placed or the user says the food is fine after all, also when the model forgets. Other clients use `without` in `search_restaurants`. |
 | No order without a preview | `orders.confirmation_id` is `NOT NULL UNIQUE` and references `confirmations`. The database itself refuses an order without a preview, or two orders from one. |
 | The preview is what gets ordered | A confirmation is tied to the cart version, the profile version, the dishes and the total. If any of them changes, it is dead and a new preview is needed. |
 | Above ₹2,000 | The first `place_order` is refused with `ACK_REQUIRED` and a new code for this one preview. The order goes through only on a second call with that code, which the client is told to send after a second yes. Going over the user's own budget works the same way. |

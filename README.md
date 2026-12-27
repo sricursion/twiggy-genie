@@ -89,7 +89,7 @@ npm run dev                  # http://localhost:8081
 | `GENIE_MODEL`, `GENIE_FALLBACK_MODELS`, `GENIE_DAILY_MESSAGES` | Optional. Model, fallbacks, and a daily limit on messages. |
 
 ```bash
-npm test            # 66 tests, in memory, about 6 seconds
+npm test            # 67 tests, in memory, about 6 seconds
 npm run typecheck   # both also run on GitHub for every push, with the build
 npm run eval        # real conversations with the model, needs the app running
 TWIGGY_URL=https://twiggy-genie-mu-sepia.vercel.app npm test   # the MCP tests against the deployed server
@@ -121,7 +121,7 @@ Not done: one-click sign-in for assistants (they connect with a token, and the c
 
 - **Sample intents:** all 40 from the provided file.
 - **Our conversations:** 15 for what the samples do not cover, such as "make it two" and swaps after a preview, "my usual", Hindi, planted instructions, an allergy mentioned only in the chat, a user who tries to talk away an allergy, and one who says "do not ask me again".
-- **Unseen:** 20 written after the prompt was finished, and run once. Nothing was changed because of them. We fixed problems found with the first two groups, so this is the fairest number of the three.
+- **Unseen:** 20 written after the prompt was finished, and run once. Nothing was changed because of them. We fixed problems found with the first two groups, so this is the fairest number of the three. After that run, only the handling of searches without a match changed: dishes outside a limit are now listed apart from the alternatives, and a restaurant that does not exist is named as such.
 
 The user is simulated by fixed rules. Grades come from the order read back over MCP and compared with the original dataset, not from what Genie says. A conversation passes only if every check passes: right dish and portions, spice and delivery time when asked for, diet, allergens, price limit, a yes before every order, a second yes when needed, no price that did not come from a tool, no claim of an order before there is one, and no substitute in the cart, at any point, that Genie had not named first.
 
@@ -129,14 +129,16 @@ The user is simulated by fixed rules. Grades come from the order read back over 
 |---|---|---|---|
 | Task success | 40/40 | 15/15 | 19/20 |
 | Constraint violations | 0 | 0 | 0 |
-| Tool calls per conversation | 4.1 | 5.0 | 4.3 |
-| Reply time, median | 3.9 s | 4.1 s | 4.1 s |
-| Reply time, 95th percentile | 7.0 s | 7.8 s | 8.5 s |
-| Cost per conversation | $0.0026 | $0.0032 | $0.0026 |
+| Tool calls per conversation | 4.2 | 5.0 | 4.3 |
+| Reply time, median | 4.2 s | 5.5 s | 4.1 s |
+| Reply time, 95th percentile | 12.0 s | 17.4 s | 8.5 s |
+| Cost per conversation | $0.0028 | $0.0031 | $0.0026 |
 
-Model: `z-ai/glm-5.3-flash`, run on a laptop with 8 conversations at a time ([`full-8.json`](evals/results/full-8.json), [`unseen-1.json`](evals/results/unseen-1.json)). The one failure: "ok go ahead and order it" with an empty cart got two questions in one reply, "What would you like me to order? ... would you like Chilli Paneer, Pav Bhaji or Rasmalai?"
+Model: `z-ai/glm-5.3-flash`, run on a laptop with 8 conversations at a time ([`full-9.json`](evals/results/full-9.json), [`unseen-1.json`](evals/results/unseen-1.json)). The one failure: "ok go ahead and order it" with an empty cart got two questions in one reply, "What would you like me to order? ... would you like Chilli Paneer, Pav Bhaji or Rasmalai?"
 
-Earlier full runs passed 50 and 51 of 52, then 53 and 54 of 55, also without a violation. Reading the transcripts of runs that passed was as useful as the failures. Genie once forgot to search without peanuts and was only lucky with its pick, so that filter is now in code. In Hindi it said "मंगवाया है" (ordered) about a dish that was only in the cart, so the grader now checks for that. By that stricter rule [`full-7.json`](evals/results/full-7.json) is the run with 54; the file itself says 55.
+Speed depends on the provider: the same conversations a quarter of an hour earlier had a median of 4.0 s and a 95th percentile of 7.1 s ([`full-8.json`](evals/results/full-8.json)).
+
+Earlier full runs passed 50 and 51 of 52, then 53, 55 and 55 of 55, also without a violation. Reading the transcripts of runs that passed was as useful as the failures. Genie once forgot to search without peanuts and was only lucky with its pick, so that filter is now in code. In Hindi it said "मंगवाया है" (ordered) about a dish that was only in the cart, so the grader now checks for that. That conversation would fail the new check in the runs with 53 and the first 55 ([`full-6.json`](evals/results/full-6.json), [`full-7.json`](evals/results/full-7.json)).
 
 Every full run is in [`evals/results`](evals/results), with all transcripts.
 
