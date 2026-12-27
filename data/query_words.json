@@ -5,6 +5,7 @@
   "mild": ["mild", "bland"],
   "same_as": { "sweet": "dessert", "meetha": "dessert", "mitha": "dessert", "mithai": "dessert", "pudding": "dessert" },
   "leave_out": ["no", "without", "non", "zero", "bina"],
+  "allow": ["fine", "ok", "okay", "allowed", "include", "chalega"],
   "negation": ["no", "not", "non", "without", "less", "zero", "allergic"],
   "generic": [
     "a", "an", "the", "of", "for", "with", "and", "or", "in", "near", "nearby", "me", "my", "some", "any", "please", "very", "too", "kuch",

@@ -86,3 +86,10 @@ export function ruledOut(text: string): string[] {
   }
   return [...tags];
 }
+
+/** Foods the user lets back in, "peanuts are fine after all". */
+export function allowedAgain(text: string): string[] {
+  return [...new Set(text.split(/[,.;:!?\n]/).map(words)
+    .filter((list) => list.some((w) => data.allow.includes(w)) && !list.some((w) => data.leave_out.includes(w) || data.negation.includes(w)))
+    .flatMap((list) => list.flatMap((w) => parseAllergens(w).allergens)))];
+}

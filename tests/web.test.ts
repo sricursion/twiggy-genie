@@ -198,6 +198,8 @@ describe.skipIf(isLive)('web API', () => {
     const avoid = saidToLeaveOut([say("something spicy under 300, no peanuts, I'm vegetarian"), say('another one please')]);
     expect(avoid).toEqual(['peanut']);
     expect(saidToLeaveOut([say('no peanuts'), ordered, say('something sweet')])).toEqual([]);
+    expect(saidToLeaveOut([say('no peanuts, no soy'), say('actually peanuts are fine')])).toEqual(['soy']);
+    expect(saidToLeaveOut([say('no peanuts'), say('does it have peanuts?'), say('peanuts are not ok'), say('ok, the first one')])).toEqual(['peanut']);
     const calls: any[] = [];
     const log = (name: string) => ({ execute: async (input: any) => { calls.push([name, input]); return 'done'; } });
     const { search_restaurants, add_to_cart }: any = leaveOut({ search_restaurants: log('search'), add_to_cart: log('add') } as any, avoid);
