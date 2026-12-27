@@ -16,7 +16,7 @@ Open the live app and press **Try it as a guest**, or use a demo login:
 | `rohan@demo.twiggy` | `twiggy-demo-rohan` | Eats meat, allergic to shellfish, Chennai |
 | `meera@demo.twiggy` | `twiggy-demo-meera` | Jain, allergic to gluten, Delhi |
 
-These accounts are public on purpose. No real money or food is involved.
+Everyone who tries the app shares these three accounts, so you may find changes someone else made. A guest or a new sign-up is yours alone. No real money or food is involved.
 
 Things to say: "something spicy under 300 in 30 minutes", then "make it two", then "yes". Or "bhai kuch meetha khilao". Or "something nice", to see it ask.
 

@@ -411,6 +411,8 @@ describe('search', () => {
     expect((await dishes('non veg')).list.length).toBeGreaterThan(5);
     expect((await dishes('chinese food')).found.restaurants.every((r: any) => r.cuisine === 'Chinese')).toBe(true);
     expect((await dishes('street food')).found.restaurants.every((r: any) => r.cuisine === 'Street Food')).toBe(true);
+    expect((await dishes('something sweet')).found.restaurants.every((r: any) => r.cuisine === 'Desserts')).toBe(true);
+    expect((await dishes('kuch meetha')).list.length).toBeGreaterThan(5);
     expect((await dishes('sushi')).list).toEqual([]);
   });
 

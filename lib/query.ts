@@ -39,7 +39,7 @@ export function readQuery(query: string): Reading {
     else if (data.jain.includes(word)) reading.jain_only = true;
     else if (data.spicy.includes(word)) reading.min_spice = 3;
     else if (data.mild.includes(word)) reading.max_spice = 2;
-    else if (!data.generic.includes(word)) reading.names.push(word);
+    else if (!data.generic.includes(word)) reading.names.push((data.same_as as Record<string, string>)[word] ?? word);
   }
   if (without.size) reading.without = [...without];
   return reading;
